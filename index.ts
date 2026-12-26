@@ -52,7 +52,6 @@ const toolLimit = (pi: ExtensionAPI) => Number(String(pi.getFlag('tool-budget'))
 const toolStatus = (tokens: number, limit: number, remaining = 0) => `T${Math.floor(tokens / 1000)}k/${Math.floor(limit / 1000)}k${remaining ? `@${remaining}` : ""}`;
 
 export default function (pi: ExtensionAPI) {
-  const agentPath = `${resolve(getAgentDir(), 'bin')}:${process.env.PATH}`;
   pi.registerFlag('tool-budget', {
     type: 'string', default: '30000', description: 'Schedule tool purge at this estimated token count',
   });
@@ -71,6 +70,7 @@ export default function (pi: ExtensionAPI) {
 }
 
 export function install(pi: ExtensionAPI, mode: Mode) {
+  const agentPath = `${resolve(getAgentDir(), 'bin')}:${process.env.PATH}`;
   const generationTimers = new Map<number, ReturnType<typeof setTimeout>>();
   function clearGenerationTimers() {
     for (const timer of generationTimers.values()) clearTimeout(timer);
