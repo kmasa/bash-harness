@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { readFile, lstat } from 'node:fs/promises';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { run } from '../bash.ts';
+import { run, shellCommand } from '../bash.ts';
 
 test('a heredoc warning before the first boundary shares the command log', async t => {
   const lines = ["cat <<'RB'", 'hello', ' RB'];
@@ -15,7 +15,10 @@ test('a heredoc warning before the first boundary shares the command log', async
   assert.equal(commands[0].source.trimEnd(), lines.join('\n'));
   assert.equal(commands[0].exit, 0);
   const output = await readFile(commands[0].log, 'utf8');
-  assert.match(output, /here-document/);
+  // Bash 3.2 can accept EOF without emitting a warning.
+  const { stderr } = await promisify(execFile)(...shellCommand([], [],
+    ['bash', '--noprofile', '--norc', '-c', lines.join('\n') + '\n']));
+  if (stderr.includes('here-document')) assert.match(output, /here-document/);
   assert.ok(output.endsWith('hello\n RB\n'));
 });
 
