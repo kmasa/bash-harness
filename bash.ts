@@ -14,7 +14,7 @@ export type Job = {
   pid?: number; done: Promise<Piece[]>; cancel?: () => void;
   command: Exclude<Piece, string>; start: number; result?: Exclude<Piece, string>; notify: boolean;
 };
-export async function run(lines: string[], exec: ExtensionAPI['exec'], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 60, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>): Promise<Piece[]> {
+export async function run(lines: string[], exec: ExtensionAPI['exec'], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 60, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>, path = process.env.PATH): Promise<Piece[]> {
   const dir = await mkdtemp(join(tmpdir(), 'bash-harness-'));
   const script = join(dir, 'block');
   const marker = randomUUID();
@@ -66,7 +66,7 @@ export async function run(lines: string[], exec: ExtensionAPI['exec'], cwd: stri
     }
     await writeFile(script, instrumented + bytes.toString('utf8', pos));
     const tools = fileURLToPath(new URL('./bin', import.meta.url));
-    const supervisor = fileURLToPath(new URL('./capture.py', import.meta.url));
+    const supervisor = fileURLToPath(new URL('./capture.rb', import.meta.url));
     function piecesFor(records: Boundary[], code?: number, ended?: number, reason?: string): Piece[] {
       return records.map(({ cwd, start, log, size, lines }, i) => {
         const next = records[i + 1];
@@ -147,8 +147,8 @@ export async function run(lines: string[], exec: ExtensionAPI['exec'], cwd: stri
       const { stdout, stderr, code, truncated } = await exec('env', [
         `SCRATCH=${join(saved.dir, 'scratch')}`,
         `BH_READ_DIR=${join(saved.dir, 'reads')}`,
-        `OUTPUT=${join(saved.dir, 'output')}`, `PATH=${saved.dir}:${tools}:${process.env.PATH}`,
-        'python3', supervisor, script, String(seconds), ...ids, ...(watch ? ['--progress'] : [])
+        `OUTPUT=${join(saved.dir, 'output')}`, `PATH=${saved.dir}:${tools}:${path}`,
+        join(tools, '../run-ruby'), supervisor, script, String(seconds), ...ids, ...(watch ? ['--progress'] : [])
       ], { cwd, signal: controller.signal }).finally(() => {
         stopped = true;
         clearTimeout(timer);

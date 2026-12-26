@@ -1,0 +1,4 @@
+#!/bin/bash
+ruby="${BASH_SOURCE[0]%/*}/runtime/bin/ruby"
+[[ -x "$ruby" ]] || ruby=ruby
+exec "$ruby" --disable-gems "$@"

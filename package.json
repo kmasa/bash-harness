@@ -1,11 +1,14 @@
 {
   "name": "bash-harness",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "os": ["linux"],
+  "cpu": ["x64", "arm64"],
   "keywords": ["pi-package"],
   "pi": {
     "extensions": ["./index.ts"]
   },
   "scripts": {
+    "postinstall": "bash install-ruby.sh",
     "test": "node --test test/bash.test.mjs && bash test/bh.sh && bash test/edit.sh"
   },
   "dependencies": {

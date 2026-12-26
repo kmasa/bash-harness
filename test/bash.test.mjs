@@ -76,7 +76,7 @@ test('pre-reload supervisor invocation needs neither OUTPUT nor IDs', async t =>
   const saved = await Blocks.create();
   t.after(() => saved.close());
   const script = `${saved.dir}/${await saved.save(['echo ok'])}`;
-  await promisify(execFile)('env', ['-u', 'OUTPUT', `TMPDIR=${saved.dir}`, 'python3', 'capture.py', script, '5', '--progress']);
+  await promisify(execFile)('env', ['-u', 'OUTPUT', `TMPDIR=${saved.dir}`, './run-ruby', 'capture.rb', script, '5', '--progress']);
   const { records } = JSON.parse(await readFile(script + '.json', 'utf8'));
   assert.equal(await readFile(records[0].log, 'utf8'), 'ok\n');
   assert.equal(JSON.parse(await readFile(script + '.progress', 'utf8'))[1], 0);

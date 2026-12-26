@@ -1,3 +1,4 @@
+import { getAgentDir } from '@earendil-works/pi-coding-agent';
 import { conversationTokens, toolBudget } from './tool-budget.ts';
 import { Type } from 'typebox';
 import { execFile } from 'node:child_process';
@@ -51,6 +52,7 @@ const toolLimit = (pi: ExtensionAPI) => Number(String(pi.getFlag('tool-budget'))
 const toolStatus = (tokens: number, limit: number, remaining = 0) => `T${Math.floor(tokens / 1000)}k/${Math.floor(limit / 1000)}k${remaining ? `@${remaining}` : ""}`;
 
 export default function (pi: ExtensionAPI) {
+  const agentPath = `${resolve(getAgentDir(), 'bin')}:${process.env.PATH}`;
   pi.registerFlag('tool-budget', {
     type: 'string', default: '30000', description: 'Schedule tool purge at this estimated token count',
   });
@@ -122,6 +124,7 @@ export function install(pi: ExtensionAPI, mode: Mode) {
     const words = [...new Set(event.prompt.toLowerCase().match(/[a-z_]\w*/g))].join(' ').slice(0, 20000);
     const summarize = async (args: string[]) => {
       const env = args.length ? { ...process.env, BH_SUMMARY_AUTO: '1', BH_READ_DIR: saved && resolve(saved.dir, 'initial-reads') } : { ...process.env, BH_SUMMARY_WORDS: words };
+      Object.assign(env, { PATH: agentPath });
       const { stdout } = await promisify(execFile)(bh, ['summary', ...args], { cwd: ctx.cwd, env, timeout: 3000 })
         .catch(() => ({ stdout: '' }));
       const command = ['bh', 'summary', ...args].join(' ');
@@ -250,7 +253,7 @@ export function install(pi: ExtensionAPI, mode: Mode) {
           }
           if (b.mode !== 'bash') return;
           const progress = update && ctx.hasUI ? (pieces: Piece[]) => show(i, pieces) : undefined;
-          const pieces = await run(b.lines, pi.exec, ctx.cwd, saved, signal, b.seconds, progress, jobs);
+          const pieces = await run(b.lines, pi.exec, ctx.cwd, saved, signal, b.seconds, progress, jobs, agentPath);
           pending--;
           show(i, pieces);
         }));
