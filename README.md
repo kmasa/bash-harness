@@ -1,41 +1,112 @@
 # bash-harness
 
+A [Pi](https://pi.dev/) extension that replaces built-in tools like `bash`, `edit`, and `read` with one `harness` tool.
+
+**Fewer tool calls, and no JSON escaping in Freeform mode.** The model can do more in one turn and write Bash directly.
+
 [日本語](README.ja.md) · [Usage guide](USAGE.md)
-
-A [Pi](https://pi.dev/) extension that replaces Pi’s built-in tools with a single `harness` tool. The model can run independent Bash blocks in parallel, start background jobs, and revisit specific lines of output without rerunning a command. Other extensions’ tools stay active.
-
-**Bash runs with Pi’s permissions, without prompting for confirmation.** This is not a sandbox. Use a trusted workspace or an isolated environment.
 
 ## Install
 
 ```sh
 pi install git:github.com/kmasa/bash-harness
-pi
 ```
 
-For a project-only install, add `-l` after `install`. Remove any manual `-e …/index.ts` entry to avoid loading the extension twice.
+[Windows support is planned](https://github.com/kmasa/bash-harness/issues/1).
 
-Try asking Pi: **“Run `seq 22`, then use the saved output ID to show me lines 10–12 without rerunning it.”** Ask it to run `bh skill` for a quick command reference. `bh` and `edit` are on the harness PATH, not installed globally.
+## How it works
 
-## Requirements
+**BH / JSON — combine multiple operations in one tool call**
 
-- Linux x64 (tested) or arm64 (runtime available, not tested here). [Native Windows support is tracked in #1](https://github.com/kmasa/bash-harness/issues/1).
-- Pi, a Node.js version supported by your Pi installation (22 or later), npm, Git, Bash, curl, tar, gzip and `sha256sum`.
-- For file discovery and search, `rg` from Pi’s `<agentDir>/bin` or your PATH. If neither provides it, e.g. in a non-interactive environment, install ripgrep.
+- Read several files in one call, then edit and run tests in the next.
+- Run independent operations in parallel, such as checking a diff and running tests.
+- Revisit specific lines of saved output by ID without rerunning the command.
 
-Pi installs the npm dependencies. The `postinstall` script downloads Homebrew Portable Ruby 4.0.10 from `ghcr.io`, verifies its SHA-256 checksum and extracts it into `runtime/`. Only `capture.rb`, `bh` and `edit` use it. It does not replace your shell’s Ruby. No system Ruby, Python or separate ria installation is required.
+**BH / Freeform — write Bash directly instead of encoding it as a JSON string**
 
-If install scripts are disabled, run `bash install-ruby.sh` in the installed package directory. Without the private runtime, the launcher falls back to `ruby` on PATH.
+- OpenAI Responses custom tools let the model use literal line breaks and quotes.
+- Only the input format changes. Batching, parallel execution, and saved output work the same way.
 
-## Session behavior
+**Example: adding a Python test with the Ruby `edit` command inside Bash**
 
-On the first prompt, the extension can send a project overview and matching source files to the model without displaying them in chat. It disables automatic compaction and instead drops older tool calls and results from model context on a [token budget](USAGE.md#context-budget). Manual compaction remains available.
+These excerpts show the same edit, shortened from model-generated calls in the bug fix benchmark.
 
-## Update or remove
+JSON — line breaks become `\n` and Python quotes become `\"`:
 
-```sh
-pi update git:github.com/kmasa/bash-harness
-pi remove git:github.com/kmasa/bash-harness
+```json
+{"input":"#!bash\nedit tests/test_durations.py <<'RB'\ninsert 30, %q{    def test_signed_durations(self) -> None:\n        self.assertEqual(parse_duration(\"-0h30m\"), timedelta(minutes=-30))\n        self.assertEqual(parse_duration(\"-0s\"), timedelta(0))}\nRB"}
 ```
 
-Choose one command and restart Pi. For a project-only removal, use `pi remove -l git:github.com/kmasa/bash-harness`.
+Freeform — line breaks and quotes stay intact:
+
+```bash
+#!bash
+edit tests/test_durations.py <<'RB'
+insert 30, %q{    def test_signed_durations(self) -> None:
+        self.assertEqual(parse_duration("-0h30m"), timedelta(minutes=-30))
+        self.assertEqual(parse_duration("-0s"), timedelta(0))}
+RB
+```
+
+## Stock Pi vs. bash-harness: time, turns, and estimated cost
+
+- Each value is the median of five runs. Bars are relative to `stock-pi` for each task and model.
+- Each model response counts as one turn, including the final answer. Parallel tool calls in the same response count as one turn.
+
+### Task 1: Bug fix
+
+![Median turns dropped from 5–6 with stock Pi to 3–4 with BH / JSON and 3 with BH / Freeform. Both modes were faster than stock Pi on all four models.](docs/openai-bugfix.svg)
+
+### Task 2: Refactoring
+
+![Median turns dropped from 8–12 with stock Pi to 2–4 with BH. Freeform had the shortest median time and lowest median cost on all four models.](docs/openai-refactor.svg)
+
+<details>
+<summary>Benchmark setup and pass counts</summary>
+
+- Two [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) tasks, five runs per model, setup, and task.
+- Pi 1.10.0, OpenAI Responses, medium reasoning effort.
+- Stock Pi and BH ran in separate batches on December 26, 2026, with up to 24 concurrent runs each.
+- Both BH modes used the same prompt and execution logic. Only the input format differed.
+- Medians were calculated separately for each metric, including failed runs.
+- Elapsed time includes retries. API errors do not count as turns.
+- Terra encountered two overload errors on the bug fix with BH / Freeform and two on refactoring with stock Pi.
+- Costs are Pi estimates, not billed amounts.
+- Bug fix passes: stock Pi 19/20, BH / JSON 20/20, BH / Freeform 20/20.
+- Refactoring passes: stock Pi 20/20, BH / JSON 18/20, BH / Freeform 19/20.
+
+</details>
+
+## Compaction
+
+### Automatic compaction and `/compact`
+
+- Pi decides when to compact. BH replaces the summary step without calling an LLM.
+- **Chat:** keep the opening message in full, plus up to 5k tokens of recent messages.
+- **Older messages:** keep the speaker and a link to the original text, including progress updates.
+- **Tools:** keep up to 2k tokens of recent tool calls and results. Parallel calls and their results stay together.
+- **Exception:** `/compact` with instructions still uses Pi’s default summary.
+- **Session override:** `/bh compact off` restores Pi’s default for both automatic and manual compaction.
+
+### Automatic tool history cutoff
+
+- Independently of compaction, BH removes older tool calls and results from model input while keeping chat text.
+- `@N` shows the turns remaining before cutoff. Parallel calls in a single response count as one turn.
+- Saved Bash output stays accessible by ID until Pi restarts.
+
+| Total tool tokens (defaults) | Turns left | History to remove |
+|---|---|---|
+| 30k | `@10` | Everything up to this point |
+| 60k | At most `@5` | Extend the cutoff through 60k |
+| 90k | `@1` | Extend the cutoff through 90k |
+
+The countdown never increases. If it’s already at `@3`, reaching 60k won’t reset it to `@5`.
+
+### Reading the token counters
+
+- `C13k/30k`: about 13k chat tokens. The 30k warning does not trigger compaction.
+- `T38k/30k@8`: about 38k tool tokens. Eight turns remain before the cutoff scheduled at 30k.
+
+[Settings and `/bh` commands](USAGE.md#context-budget)
+
+**Before you run it:** Bash runs with Pi’s permissions without asking for confirmation. On the first prompt, BH may send a project overview and matching source files to the model without displaying them in chat.

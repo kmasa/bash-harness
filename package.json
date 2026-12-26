@@ -9,10 +9,19 @@
   },
   "scripts": {
     "postinstall": "bash install-ruby.sh",
-    "test": "node --test test/bash.test.mjs && bash test/bh.sh && bash test/edit.sh"
+    "typecheck": "tsc --noEmit",
+    "test": "npm run typecheck && node --test test/bash.test.mjs test/chat-compact.test.mjs test/generation.test.mjs && bash test/bh.sh && bash test/edit.sh"
   },
   "dependencies": {
     "sh-syntax": "^0.8.7"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@earendil-works/pi-agent-core": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
+    "@types/node": "24.19.5",
+    "typebox": "1.3.27",
+    "typescript": "5.9.3"
+  }
 }

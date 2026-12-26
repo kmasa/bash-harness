@@ -43,7 +43,8 @@ End the last statement with `&`. Use `#!jobs` to list jobs, then `#!wait [002]` 
 | 60 seconds per statement | Override with `#!bash 300sec`. A timeout stops the block (exit 124). |
 | 1 MiB per statement, stdout and stderr combined | Exceeding the limit stops the block (exit 125) and keeps the first MiB. Redirect large output to a file. |
 | 400,000 bytes of combined Bash output per tool call | Above this, the result gives sizes and IDs instead of output bodies. Retrieve selected lines with `#!read`. |
-| 30 seconds to generate a harness tool call | Pi aborts generation. This timer is separate from command execution. |
+| No harness argument data for 10 seconds | Abort generation. No limit on total generation time. |
+| Highly repetitive harness arguments | Every 10 seconds, abort if the last 2,048 characters compress to less than 10% of their original byte size with DEFLATE. |
 
 ## Inspect a project
 
@@ -86,6 +87,10 @@ All numbers refer to the **original**, one-based lines. Deletion includes both e
 
 `C13k/30k T38k/30k@8` shows estimates, not a model context limit.
 
-- `C` counts user and assistant text, excluding thinking, images and tools. Crossing 30k triggers a warning, not deletion. Automatic compaction is disabled; manual compaction remains available.
+- `C` counts user and assistant text, excluding thinking, images and tools. Crossing 30k triggers a warning, not compaction. Pi controls when automatic compaction runs.
 - `T` counts all tool calls and results. Set the threshold with `pi --tool-budget 15k` or `15000` (default 30,000). At the threshold, older tools are scheduled for removal from model input after ten model turns. At twice or three times the threshold, the cutoff advances and the remaining delay drops to at most five or one turn respectively. `@8` means eight turns left. Parallel calls count as one turn.
-- `/tool-purge` removes earlier tool calls and results from model input immediately. Conversation text, the TUI, the session record and access to current-session output IDs remain.
+- `/bh purge` removes all earlier tool calls and results from model input. Chat and saved output IDs remain available.
+- On first launch, BH creates `~/.pi/agent/bash-harness.json` with all features enabled. Existing files are not overwritten.
+- Automatic compaction and plain `/compact` keep the opening message plus the latest 5k of chat and 2k of complete tool exchanges. Read older text with `#!read [chat:ID]`.
+- `/compact` with instructions still uses Pi's summary. Use `/bh compact off` to restore Pi's defaults for this session or set `"chatCompact": false` in the settings file.
+- `/bh` shows current settings. `/bh compact`, `/bh cutoff` and `/bh counts` accept `on` or `off`. `/bh reset` clears session overrides without editing the settings file.
