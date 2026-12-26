@@ -1,7 +1,29 @@
+import { parse as parseShell, RedirOperator, walk } from 'sh-syntax/sync';
+
+function insideHeredoc(lines: string[]) {
+  if (!lines.some(line => line.includes('<<'))) return false;
+  let open = false;
+  try {
+    walk(parseShell(lines.join('\n') + '\n'), node => {
+      if (node.type === 'Redirect' && (node.op === RedirOperator.Hdoc || node.op === RedirOperator.DashHdoc)
+          && !node.closePos.line) open = true;
+    });
+  } catch {
+    // An incomplete compound command may contain a heredoc. Never split it into parallel jobs.
+    return true;
+  }
+  return open;
+}
+
 export function parse(raw: string, split = false) {
   const blocks: { mode: string; pattern?: string; wait?: string; quiet?: boolean; marker?: string; lines: string[]; seconds?: number; image?: string; read?: { path: string; first: number; last: number } }[] = [];
   let fence = '';
   for (const line of raw.split(/\r?\n/)) {
+    const previous = blocks.at(-1);
+    if (previous?.mode === 'bash' && line.startsWith('#!') && insideHeredoc(previous.lines)) {
+      previous.lines.push(line);
+      continue;
+    }
     const bash = !fence && /^#!(bash|exec)(?: ([1-9]\d*)sec)?$/.exec(line);
     if (bash && (split || bash[1] === 'bash')) {
       blocks.push({ mode: 'bash', marker: line, quiet: bash[1] === 'exec', lines: [], seconds: Number(bash[2] ?? 60) });

@@ -1,18 +1,23 @@
 # bash-harness
 
-A [Pi](https://pi.dev/) extension that replaces built-in tools like `bash`, `edit`, and `read` with one `harness` tool.
+**One tool. Fewer turns.** Replace [Pi](https://pi.dev/)'s built-in `bash`, `edit`, and `read` tools with `harness`. Run commands in parallel, reuse saved output, and write Bash without JSON escaping in Freeform mode.
 
-**Fewer tool calls, and no JSON escaping in Freeform mode.** The model can do more in one turn and write Bash directly.
+[![Terra refactoring: stock Pi took 160 seconds and 12 turns, BH / JSON 62 seconds and 2 turns, and BH / Freeform 54 seconds and 2 turns.](docs/terra.svg)](#benchmarks)
+
+Stock Pi and BH ran in separate batches. Times include retries after two stock Pi API overload errors. [All models and pass counts](#benchmarks)
 
 [日本語](README.ja.md) · [Usage guide](USAGE.md)
 
 ## Install
 
 ```sh
-pi install git:github.com/kmasa/bash-harness
+pi install npm:bash-harness
 ```
 
-[Windows support is planned](https://github.com/kmasa/bash-harness/issues/1).
+- **Linux** (x64 / arm64): npm release. **macOS** (Intel / Apple silicon) and **Windows** (WSL 2): experimental, source build only.
+- `pi install git:github.com/kmasa/bash-harness` (macOS / Windows)
+- **Windows:** install a default WSL 2 Linux distribution with Bash, `curl`, `tar`, and `ripgrep`. Windows Pi runs commands inside WSL, not PowerShell. Use local drives mounted under `/mnt`.
+- **Ruby 4.0.10:** downloaded and SHA-256 verified during installation. Requires install scripts, Bash, `curl`, `tar`, and `sha256sum` (`shasum` on macOS). `bh summary` and `bh search` use `rg`.
 
 ## How it works
 
@@ -48,7 +53,7 @@ insert 30, %q{    def test_signed_durations(self) -> None:
 RB
 ```
 
-## Stock Pi vs. bash-harness: time, turns, and estimated cost
+## Benchmarks
 
 - Each value is the median of five runs. Bars are relative to `stock-pi` for each task and model.
 - Each model response counts as one turn, including the final answer. Parallel tool calls in the same response count as one turn.
@@ -59,7 +64,7 @@ RB
 
 ### Task 2: Refactoring
 
-![Median turns dropped from 8–12 with stock Pi to 2–4 with BH. Freeform had the shortest median time and lowest median cost on all four models.](docs/openai-refactor.svg)
+![Freeform took 36–66% less time than stock Pi across four OpenAI models, with 2–4 turns instead of 8–12.](docs/openai-refactor.svg)
 
 <details>
 <summary>Benchmark setup and pass counts</summary>

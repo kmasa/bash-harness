@@ -7,6 +7,19 @@ import { join } from 'node:path';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import type { Blocks } from './history.ts';
 
+export function wslPath(path: string) {
+  return path.replace(/^([A-Za-z]):\\/, (_, drive) => `/mnt/${drive.toLowerCase()}/`).replaceAll('\\', '/');
+}
+
+// Keep user input in argv, never interpolate it into the WSL launcher.
+export function shellCommand(paths: string[], env: string[], args: string[]): [string, string[]] {
+  if (process.platform !== 'win32') return ['env', [...env, `PATH=${[...paths, process.env.PATH].join(':')}`, ...args]];
+  return ['wsl.exe', ['--exec', 'bash', '-c', 'export PATH="$1:$PATH"; shift; exec "$@"',
+    'bh', paths.map(wslPath).join(':'), 'env', 'BH_WSL=1', ...env, ...args]];
+}
+
+export const shellPath = process.platform === 'win32' ? wslPath : (path: string) => path;
+
 type Boundary = { pid: number; previousStatus: number; cwd: string; start: number; log: string; size: number; lines: number };
 export type Piece = string | { deadline?: number; cwd: string; source: string; pin: boolean; exit: number; elapsed: string; timeout?: number; size: number; lines: number; limited?: boolean; log: string };
 
@@ -14,7 +27,7 @@ export type Job = {
   pid?: number; done: Promise<Piece[]>; cancel?: () => void;
   command: Exclude<Piece, string>; start: number; result?: Exclude<Piece, string>; notify: boolean;
 };
-export async function run(lines: string[], exec: ExtensionAPI['exec'], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 60, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>, path = process.env.PATH): Promise<Piece[]> {
+export async function run(lines: string[], exec: ExtensionAPI['exec'], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 60, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>, agentBin?: string): Promise<Piece[]> {
   const dir = await mkdtemp(join(tmpdir(), 'bash-harness-'));
   const script = join(dir, 'block');
   const marker = randomUUID();
@@ -58,7 +71,7 @@ export async function run(lines: string[], exec: ExtensionAPI['exec'], cwd: stri
     // Keep the shell in the foreground of its supervisor, not of the tool call.
     if (background !== undefined) bytes[background] = 32;
     const mark = `_bh_${marker.replaceAll('-', '')}`;
-    let instrumented = `exec 2>&1\n${mark}() { builtin printf '%s\\0' "$1:$PWD" >&"$_BH_CONTROL"; local _bh_reply; builtin read -r -N1 -u "$_BH_ACK" _bh_reply || exit 1; return "$1"; }\n`;
+    let instrumented = `exec 2>&1\n${mark}() { builtin printf '%s\\0' "$1:$PWD" >&"$_BH_CONTROL"; local _bh_reply; builtin read -r -n1 -u "$_BH_ACK" _bh_reply || exit 1; return "$1"; }\n`;
     let pos = 0;
     for (const [i, { start }] of spans.entries()) {
       instrumented += bytes.toString('utf8', pos, start) + `${mark} "$?" ${i}; `;
@@ -70,6 +83,7 @@ export async function run(lines: string[], exec: ExtensionAPI['exec'], cwd: stri
     function piecesFor(records: Boundary[], code?: number, ended?: number, reason?: string): Piece[] {
       return records.map(({ cwd, start, log, size, lines }, i) => {
         const next = records[i + 1];
+        if (process.platform === 'win32') log = join(saved.dir, 'output', ids[i]);
         return { cwd, source: commands[i], pin: pins[i], exit: next?.previousStatus ?? code ?? 0,
           deadline: !next && code === undefined ? (start + seconds) * 1000 : undefined,
           elapsed: Math.max(0, (next?.start ?? ended ?? start) - start).toFixed(2),
@@ -144,12 +158,13 @@ export async function run(lines: string[], exec: ExtensionAPI['exec'], cwd: stri
     }
 
     async function finish(): Promise<Piece[]> {
-      const { stdout, stderr, code, truncated } = await exec('env', [
-        `SCRATCH=${join(saved.dir, 'scratch')}`,
-        `BH_READ_DIR=${join(saved.dir, 'reads')}`,
-        `OUTPUT=${join(saved.dir, 'output')}`, `PATH=${saved.dir}:${tools}:${path}`,
-        join(tools, '../run-ruby'), supervisor, script, String(seconds), ...ids, ...(watch ? ['--progress'] : [])
-      ], { cwd, signal: controller.signal }).finally(() => {
+      const [program, args] = shellCommand([saved.dir, tools, ...(agentBin ? [agentBin] : [])], [
+        `SCRATCH=${shellPath(join(saved.dir, 'scratch'))}`,
+        `BH_READ_DIR=${shellPath(join(saved.dir, 'reads'))}`,
+        `OUTPUT=${shellPath(join(saved.dir, 'output'))}`,
+      ], [shellPath(join(tools, '../run-ruby')), shellPath(supervisor), shellPath(script),
+        String(seconds), ...ids, ...(watch ? ['--progress'] : [])]);
+      const { stdout, stderr, code, truncated } = await exec(program, args, { cwd, signal: controller.signal }).finally(() => {
         stopped = true;
         clearTimeout(timer);
       });

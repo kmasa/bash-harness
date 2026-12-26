@@ -1,6 +1,6 @@
 {
   "name": "bash-harness",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A Pi extension that replaces built-in tools like bash, edit, and read with one harness tool. Fewer tool calls, and no JSON escaping in Freeform mode. The model can do more in one turn and write Bash directly.",
   "license": "MIT",
   "author": "kmasa",
@@ -10,19 +10,43 @@
     "url": "git+https://github.com/kmasa/bash-harness.git"
   },
   "files": [
-    "index.ts", "bash.ts", "chat-compact.ts", "history.ts", "protocol.ts",
-    "read.ts", "tool-budget.ts", "tui.ts",
-    "bin/", "capture.rb", "install-ruby.sh", "run-ruby",
-    "README.ja.md", "USAGE.md", "USAGE.ja.md", "docs/*.svg"
+    "index.ts",
+    "bash.ts",
+    "chat-compact.ts",
+    "history.ts",
+    "protocol.ts",
+    "read.ts",
+    "tool-budget.ts",
+    "tui.ts",
+    "install.mjs",
+    "bin/",
+    "capture.rb",
+    "install-ruby.sh",
+    "run-ruby",
+    "README.ja.md",
+    "USAGE.md",
+    "USAGE.ja.md",
+    "docs/*.svg"
   ],
-  "os": ["linux"],
-  "cpu": ["x64", "arm64"],
-  "keywords": ["pi-package"],
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
+  "keywords": [
+    "pi-package"
+  ],
   "pi": {
-    "extensions": ["./index.ts"]
+    "extensions": [
+      "./index.ts"
+    ]
   },
   "scripts": {
-    "postinstall": "bash install-ruby.sh",
+    "postinstall": "node install.mjs",
     "typecheck": "tsc --noEmit",
     "test": "npm run typecheck && node --test test/bash.test.mjs test/chat-compact.test.mjs test/generation.test.mjs && bash test/bh.sh && bash test/edit.sh"
   },

@@ -14,7 +14,7 @@ import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { panel, renderInput, renderTranscript, type Row } from './tui.ts';
 import { parse } from './protocol.ts';
 import { Blocks, jobSummary } from './history.ts';
-import { run, type Piece, type Job } from './bash.ts';
+import { run, shellCommand, shellPath, type Piece, type Job } from './bash.ts';
 import { plainRead } from './read.ts';
 
 type Mode = 'temporary' | 'append' | 'trunc' | 'pin-only' | 'split';
@@ -114,7 +114,7 @@ export default function (pi: ExtensionAPI) {
 }
 
 export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
-  const agentPath = `${resolve(getAgentDir(), 'bin')}:${process.env.PATH}`;
+  const agentBin = resolve(getAgentDir(), 'bin');
   const generations = new Map<number, { recent: string; idle: NodeJS.Timeout; check: NodeJS.Timeout; onIdle: () => void }>();
   function stopGenerationWatch(index: number) {
     const watch = generations.get(index);
@@ -201,9 +201,10 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
     const names = [...new Set(event.prompt.match(/(?:[\w.-]+\/)*[\w.-]+\.(?:rb|py|c|h|cc|cpp|cxx|hpp|hh|hxx|cs)\b/gi))];
     const words = [...new Set(event.prompt.toLowerCase().match(/[a-z_]\w*/g))].join(' ').slice(0, 20000);
     const summarize = async (args: string[]) => {
-      const env = args.length ? { ...process.env, BH_SUMMARY_AUTO: '1', BH_READ_DIR: saved && resolve(saved.dir, 'initial-reads') } : { ...process.env, BH_SUMMARY_WORDS: words };
-      Object.assign(env, { PATH: agentPath });
-      const { stdout } = await promisify(execFile)(bh, ['summary', ...args], { cwd: ctx.cwd, env, timeout: 3000 })
+      const env = args.length ? ['BH_SUMMARY_AUTO=1'] : [`BH_SUMMARY_WORDS=${words}`];
+      if (args.length && saved) env.push(`BH_READ_DIR=${shellPath(resolve(saved.dir, 'initial-reads'))}`);
+      const [program, argv] = shellCommand([agentBin], env, [shellPath(bh), 'summary', ...args]);
+      const { stdout } = await promisify(execFile)(program, argv, { cwd: ctx.cwd, timeout: 3000 })
         .catch(() => ({ stdout: '' }));
       const command = ['bh', 'summary', ...args].join(' ');
       return stdout.trim() ? `${ctx.cwd} $ ${command}\n${stdout}` : '';
@@ -336,7 +337,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
           }
           if (b.mode !== 'bash') return;
           const progress = update && ctx.hasUI ? (pieces: Piece[]) => show(i, pieces) : undefined;
-          const pieces = await run(b.lines, pi.exec, ctx.cwd, saved, signal, b.seconds, progress, jobs, agentPath);
+          const pieces = await run(b.lines, pi.exec, ctx.cwd, saved, signal, b.seconds, progress, jobs, agentBin);
           pending--;
           show(i, pieces);
         }));

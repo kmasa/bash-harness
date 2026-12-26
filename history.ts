@@ -26,7 +26,8 @@ export function jobSummary(jobs: Map<string, Job>, notifications = false) {
   return rows.join('\n');
 }
 
-const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+// Default macOS and Windows filesystems treat 00A and 00a as the same file.
+const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' + (process.platform === 'linux' ? 'abcdefghijklmnopqrstuvwxyz' : '');
 
 export class Blocks {
   private ids = new Set<string>();

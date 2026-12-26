@@ -90,3 +90,46 @@ test('SCRATCH persists between blocks in one session', async t => {
   const [piece] = await run(['cat "$SCRATCH/sample"'], exec, process.cwd(), saved);
   assert.equal(await readFile(piece.log, 'utf8'), 'hello\n');
 });
+
+test('heredoc content cannot start parallel blocks or other directives', async t => {
+  const body = ['#!bash', 'touch unexpected', '#!exec', '#!history', '#!read secret', '#!jobs', '#!wait [001]', '#!image file'];
+  const lines = ["cat > example <<'EOF'", ...body, 'EOF'];
+  const blocks = parse(['#!bash', ...lines, '#!bash', 'echo ok'].join('\n'), true);
+  assert.deepEqual(blocks.map(b => b.lines), [lines, ['echo ok']]);
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const exec = async (...args) => ({ ...await promisify(execFile)(...args), code: 0 });
+  await run(blocks[0].lines, exec, saved.dir, saved);
+  assert.equal(await readFile(`${saved.dir}/example`, 'utf8'), body.join('\n') + '\n');
+  await assert.rejects(lstat(`${saved.dir}/unexpected`), { code: 'ENOENT' });
+});
+
+test('multiple heredocs, tab stripping, missing delimiters and non-heredoc shifts', () => {
+  for (const lines of [
+    ['cat <<A <<-"B"', '#!bash', 'A', '#!jobs', '\tB'],
+    ['echo $((1<<2))', 'echo "<<END"'],
+    ['if true; then', 'cat <<EOF', '#!bash', 'EOF', 'fi'],
+  ]) {
+    assert.deepEqual(parse(['#!bash', ...lines, '#!jobs'].join('\n')).map(b => b.lines), [lines, []]);
+  }
+  assert.equal(parse('#!bash\ncat <<END\n#!bash\necho data').length, 1);
+});
+
+test('Windows launcher keeps WSL paths and arguments with spaces intact', async () => {
+  const { wslPath, shellCommand } = await import('../bash.ts');
+  assert.equal(wslPath('C:\\Users\\Test User\\output'), '/mnt/c/Users/Test User/output');
+  const original = Object.getOwnPropertyDescriptor(process, 'platform');
+  try {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    const [program, argv] = shellCommand(['D:\\Pi tools'], ['BH_SUMMARY_WORDS=one two'], ['printf', '%s', '$(echo secret)']);
+    assert.equal(program, 'wsl.exe');
+    assert.deepEqual(argv.slice(0, 2), ['--exec', 'bash']);
+    assert.equal(argv[5], '/mnt/d/Pi tools');
+    if (original.value !== 'win32') {
+      const { stdout } = await promisify(execFile)('bash', argv.slice(2));
+      assert.equal(stdout, '$(echo secret)');
+    }
+  } finally {
+    Object.defineProperty(process, 'platform', original);
+  }
+});

@@ -1,18 +1,23 @@
 # bash-harness
 
-[Pi](https://pi.dev/) の標準ツール `bash`・`edit`・`read` などを、ひとつの `harness` ツールに置き換える拡張。
+**ツールをひとつに、モデルとの往復を少なく。** [Pi](https://pi.dev/) の標準ツール `bash`・`edit`・`read` などを `harness` に置き換える拡張。複数の操作を並列実行し、過去の出力も再利用。Freeform なら JSON 用のエスケープなしで Bash を直接記述。
 
-**ツール呼び出しを減らし、Freeform では JSON 用のエスケープもなくす。** LLM の負担を、呼び出し回数と入力形式の両面から軽減。
+[![Terra のリファクタリング：標準 Pi は 160 秒・12 ターン、BH / JSON は 62 秒・2 ターン、BH / Freeform は 54 秒・2 ターン。](docs/terra.ja.svg)](#ベンチマーク)
+
+標準 Pi と BH は別の時間帯に計測。標準 Pi の API 過負荷エラー 2 件の再試行時間を含む。[全モデルの結果と合格数](#ベンチマーク)
 
 [English](README.md) · [使い方](USAGE.ja.md)
 
 ## Install
 
 ```sh
-pi install git:github.com/kmasa/bash-harness
+pi install npm:bash-harness
 ```
 
-[Windows 版は今後対応予定](https://github.com/kmasa/bash-harness/issues)
+- **Linux**（x64 / arm64）：npm 公開版。**macOS**（Intel / Apple silicon）・**Windows**（WSL 2）：ソース版で試験対応
+- `pi install git:github.com/kmasa/bash-harness` (macOS / Windows)
+- **Windows**：既定の WSL 2 ディストリビューションに Bash・`curl`・`tar`・`ripgrep` が必要。Windows 版 Pi から WSL 内で実行。対象は `/mnt` 配下にマウントしたローカルドライブ
+- **Ruby 4.0.10**：インストール時に自動取得・SHA-256 検証。インストールスクリプトの実行許可と Bash・`curl`・`tar`・`sha256sum`（macOS は `shasum`）が必要。`bh summary`・`bh search` は `rg` を使用
 
 ## コンセプト
 
@@ -48,7 +53,7 @@ insert 30, %q{    def test_signed_durations(self) -> None:
 RB
 ```
 
-## 標準 Pi との比較：所要時間・ターン数・推定コスト
+## ベンチマーク
 
 - 比較する 3 構成：標準 Pi（`stock-pi`）、BH / JSON、BH / Freeform
 - 数値は各 5 回の中央値。棒の長さは課題・モデルごとに `stock-pi` を基準に表示
@@ -60,7 +65,7 @@ RB
 
 ### 課題 2：リファクタリング
 
-![リファクタリングの中央値。標準 Pi の 8〜12 ターンに対し、BH は 2〜4 ターン。全モデルで BH / Freeform が最短・最低コスト。](docs/openai-refactor.ja.svg)
+![リファクタリングでは全 4 モデルで Freeform が標準 Pi より 36〜66% 短縮。8〜12 ターンから 2〜4 ターンに減少。](docs/openai-refactor.ja.svg)
 
 <details>
 <summary>計測条件・課題別の合格数</summary>
