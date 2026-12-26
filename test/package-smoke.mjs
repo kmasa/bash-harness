@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ const dir = mkdtempSync(join(tmpdir(), 'bh package '));
 process.env.PI_CODING_AGENT_DIR = join(dir, 'agent');
 const { createAgentSession, DefaultResourceLoader, SessionManager } = await import('@earendil-works/pi-coding-agent');
 try {
-  const npm = command => execFileSync(command, { stdio: 'inherit' });
+  const npm = command => execSync(command, { stdio: 'inherit' });
   npm(`npm pack --pack-destination "${dir}"`);
   const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
   npm(`npm install --prefix "${dir}" --no-audit --no-fund --foreground-scripts "${join(dir, `bash-harness-${version}.tgz`)}"`);
