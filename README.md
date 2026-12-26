@@ -1,29 +1,41 @@
 # bash-harness
 
-Pi の組み込みツールを `harness` に切り替え、Bash の並列実行、コマンドごとの出力保存・再読、バックグラウンド実行を提供する拡張です。
+[日本語](README.ja.md) · [Usage guide](USAGE.md)
 
-**Bash は確認なしで Pi と同じ権限で実行されます。** サンドボックスではありません。信頼できる環境で使用してください。
+A [Pi](https://pi.dev/) extension that replaces Pi’s built-in tools with a single `harness` tool. The model can run independent Bash blocks in parallel, start background jobs, and revisit specific lines of output without rerunning a command. Other extensions’ tools stay active.
 
-## インストール
+**Bash runs with Pi’s permissions, without prompting for confirmation.** This is not a sandbox. Use a trusted workspace or an isolated environment.
 
-Linux (x86_64 / arm64) 向け。Pi、Git、Node.js 22 以降、npm、Bash、curl、tar、gzip、sha256sum が必要です。
-
-`postinstall` が Homebrew Portable Ruby 4.0.10 を ghcr.io から取得し、SHA-256 を照合して `runtime/` に展開します。`capture.rb`、`bh`、`edit` 専用で、シェルの PATH に Ruby は追加しません。Python は不要です。インストールスクリプトが無効なら拡張ディレクトリで `bash install-ruby.sh` を実行してください。専用 Ruby がなければ PATH の Ruby を使います。
-
-`rg` は Pi の `<agentDir>/bin` または PATH から利用します。非対話実行などでどちらにもなければ ripgrep を別途用意してください。
+## Install
 
 ```sh
 pi install git:github.com/kmasa/bash-harness
 pi
 ```
 
-プロジェクトだけで使う場合は `pi install -l git:github.com/kmasa/bash-harness`。
-既存の `-e .../index.ts` 指定は外してください。npm 依存は Pi がインストールし、`bh` と `edit` はハーネス内の PATH に追加されます。ria は不要です。
+For a project-only install, add `-l` after `install`. Remove any manual `-e …/index.ts` entry to avoid loading the extension twice.
 
-起動後に「`bh skill` を実行して使い方を確認して」と依頼してください。
-詳しくは [使い方](USAGE.md) を参照してください。
+Try asking Pi: **“Run `seq 22`, then use the saved output ID to show me lines 10–12 without rerunning it.”** Ask it to run `bh skill` for a quick command reference. `bh` and `edit` are on the harness PATH, not installed globally.
+
+## Requirements
+
+- Linux x64 (tested) or arm64 (runtime available, not tested here). [Native Windows support is tracked in #1](https://github.com/kmasa/bash-harness/issues/1).
+- Pi, a Node.js version supported by your Pi installation (22 or later), npm, Git, Bash, curl, tar, gzip and `sha256sum`.
+- For file discovery and search, `rg` from Pi’s `<agentDir>/bin` or your PATH. If neither provides it, e.g. in a non-interactive environment, install ripgrep.
+
+Pi installs the npm dependencies. The `postinstall` script downloads Homebrew Portable Ruby 4.0.10 from `ghcr.io`, verifies its SHA-256 checksum and extracts it into `runtime/`. Only `capture.rb`, `bh` and `edit` use it. It does not replace your shell’s Ruby. No system Ruby, Python or separate ria installation is required.
+
+If install scripts are disabled, run `bash install-ruby.sh` in the installed package directory. Without the private runtime, the launcher falls back to `ruby` on PATH.
+
+## Session behavior
+
+On the first prompt, the extension can send a project overview and matching source files to the model without displaying them in chat. It disables automatic compaction and instead drops older tool calls and results from model context on a [token budget](USAGE.md#context-budget). Manual compaction remains available.
+
+## Update or remove
 
 ```sh
 pi update git:github.com/kmasa/bash-harness
 pi remove git:github.com/kmasa/bash-harness
 ```
+
+Choose one command and restart Pi. For a project-only removal, use `pi remove -l git:github.com/kmasa/bash-harness`.

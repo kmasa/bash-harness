@@ -1,81 +1,91 @@
-# bash-harness の使い方（導入は [README](README.md) を参照）
+# Using bash-harness
 
-ハーネス内で `bh skill` を実行すると、ファイル調査・編集・テスト・バックグラウンド実行・履歴の詳しい利用ガイドを表示する。
-例: 「`seq 22` を実行し、表示された最初の数と最後の数を報告して」。
-既定は C（Freeform＋全永続）。`#!bash` の出力は通常のツール結果として履歴に残り、`instructions` には追加しない。行末の pin 指定は不要。合計 400,000 バイトを超える場合は本文を省略し、`#!read [ID]` で必要な範囲を取得できる。
+[Installation](README.md) · [日本語](USAGE.ja.md)
 
-### 会話・ツール予算（既定モード）
+Ask Pi in plain language. The `#!` examples below show what the **model sends to the harness tool**, not commands to paste into a terminal. The tool accepts raw directives at the start of a line, without Markdown fences.
 
-`C13k/30k T22k/30k` の C はモデル入力に残る user・assistant 本文のみの推定トークン数（thinking・画像・ツールは除外）。モデルへの送信前に更新し、30k 以上になるとチャット欄に一度だけ警告する。30k 未満に戻ると再度警告できる。会話の自動削除や自動圧縮は行わない。
+## Run commands and read results
 
-`T22k/30k`（使用量/予約閾値、千単位で切り捨て）は全ツールの呼び出しと結果の推定トークン数（pi の estimateTokens）。既定は 30000。`pi --tool-budget 15k` または `pi --tool-budget 15000` で変更。
-
-閾値に達すると、その時点までのツールを10推論後にモデル入力から除外する。2倍・3倍に達したときだけ最新の結果まで対象を広げ、残りをそれぞれ最大5推論・1推論に短縮する。`T38k/30k@8` の `@8` は残り推論数で、モデルにも毎回予告する。並列呼び出しはまとめて1回。対象範囲より後のツールは残し、まだ閾値以上なら再予約する。`/tool-purge` は猶予なしで過去のツールを除外する。会話本文と現在の harness で再読できる出力 ID は残す。TUI とセッション原文は削除しない。再起動後は出力 ID での再読はできない。
-`#!read [ID]` は過去出力専用。ファイルの行番号は `#!bash` で `cat -n FILE` を使って確認する。
-
-`#!image <path>` は画像を読み、次の推論に画像として渡す。Bash ブロックの完了後に読み取る。画像入力対応モデルが必要。
-
-モデルは `harness` ツールに実行指示だけを渡し、説明と最終回答は通常のメッセージで返す。`#!stop` は不要。Bash は Pi と同じ OS 権限で確認なしに実行される。隔離が必要なら使い捨ての作業環境で起動する。結果の `#!bash [001]` はブロック全体の ID。各文の直下にその出力と終了コードを表示する。
-
-各コマンドの制限は既定60秒。`#!bash 100sec` で変更できる。開始と終了に同じ `[00L]` を表示し、終了行に exit・経過秒・標準出力と標準エラーの合計行数を付ける。`#!read [00L]` はその出力を再読する。 `#!read [00L] 3` は3行目、`#!read [00L] 1-12` は1〜12行目（両端を含む）。通常の非ゼロ終了は表示して次へ進む。成功が必要な処理は `cmd && next` と書く。タイムアウトや出力上限による強制停止では残りを実行しない。
-バックグラウンド実行したコマンドを `#!wait [ID]` で待つ間、TUI はスピナーとジョブ開始からの経過秒を表示する。
-
-### bh（`bin/Riafile`）
-
-Harness 内では PATH に `bin` が入る。単独では `bin/bh` を使う。Ruby・rg が必要。`$SCRATCH` は同じセッションのブロック間で共有し、終了時に削除する。
-新規セッションの初回ユーザー送信時に、作業ディレクトリの目次と、ユーザー文中の対象ソースファイル名に対する `bh summary` の結果 をモデルに自動添付する（画面非表示、最大20,000文字）。対象なし・失敗・3秒のタイムアウト時は省略する。
-
-```bash
-bh summary src tests README.md                # ソースと指定ファイルを一括表示
-bh summary test_fixture.py                    # パス不明なら同名ファイルを再帰検索
-bh search -20 'execute|capture' src -g '*.ts'  # rg、既定40行×200文字
-bh view index.ts 10-20 35+5 -10              # 10〜20行、35行から5行、末尾10行
-bh view a.rb:1-30 b.py:4- c.c d.cpp:-40      # 4行目以降・全文・末尾40行など混在可
-bh edit -q index.ts < changes.rb              # 下記 edit と同じ
-bh check node --test                          # 全ログ保存、要約、終了コード維持
-bh gcheck                                     # status --short、diff --stat、diff --check
-git log --oneline | bh clipout 20 100         # 負の行数で末尾
+```text
+#!bash
+printf 'one\ntwo\n'
+#!bash
+git status --short
 ```
 
-`bh summary` は引数ごとに判定する。ディレクトリ（引数なしならカレント）は `rg --files` で再帰検索し、Ruby、Python、C、C++（ヘッダ含む）、C# をフォルダ単位で集計する。ファイル名（行数）は各3件まで。初回の自動目次は `git ls-files`（Git外では `rg --files`）と文中の識別子を照合し、同名や `test_` 付きのファイルを優先する。
+Blocks run in parallel. Statements inside a block run in order in one shell, so keep dependent steps together. A nonzero exit normally continues; use `build && test` when success is required. Pipelines and `&&` chains count as one statement.
 
-`bh summary` と `bh view` は実在パス、パス末尾、同名、拡張子なしの名前、部分一致の順で探す。例：`fixture.py` がなければ `*fixture*.py`。複数候補なら目次だけを返す。一意なら `bh summary` はファイル単位で10,000バイト未満を行番号付き全文、それ以上を定義一覧（正規表現による概算）で表示する。初回の自動検出では `rg --files` に含まれるファイルだけを検索する。
-同じセッション内で `bh summary`・`bh view` が全文表示済みのファイル（初回添付を含む）は、内容が同じなら次の全文表示を省略する。`bh view FILE:1-` などの範囲指定は常に表示する。
-
-各ブロックは記述順の base62 ID で、セッション専用の PATH に実行ファイルとして保存される。次の `#!bash` では `001` だけで全文を現在の作業ディレクトリから実行できる。編集と再実行の例：
-
-```bash
-edit "$(command -v 001)" <<'RB' && 001
-replace 1, 'echo hello'
-RB
+```text
+#!bash [001]
+[003] /work $ printf 'one\ntwo\n'
+one
+two
+[003] exit=0 elapsed=0.01sec lines=2
 ```
 
-既存ファイルの編集には `edit FILE`（`bin/edit`、CRuby 必須）を使う。`sed`・`ed` による編集はシステムプロンプトで禁止する。新規作成や複数ファイルのループは Bash で行う。
+- **Block `[001]`**: run `001` in a later Bash block to replay the whole script from the current directory. Inspect it first with `cat "$(command -v 001)"`. Replaying repeats side effects.
+- **Statement `[003]`**: `#!read [003] 2` returns `two` without executing anything. Omit the line number for all lines or use `1-2` for an inclusive range. `#!read` accepts output IDs, not filenames.
+- Bash can read combined stdout and stderr from `"$OUTPUT/003"`. `"$OUTPUT/index.jsonl"` indexes completed statements. `#!history` lists the last 40 matches; `#!history git` filters by case-sensitive substring of the first command line.
+- `$SCRATCH` is shared across blocks. Copy anything you want to keep into your workspace. Saved scripts, logs and scratch files are temporary and are not restored when resuming Pi.
+- `#!image path/to/plot.png` sends an image after the Bash blocks finish. This requires a model with image input.
+
+## Background jobs and limits
+
+```text
+#!bash 300sec
+bh check npm test &
+```
+
+End the last statement with `&`. Use `#!jobs` to list jobs, then `#!wait [002]` with the **returned statement ID**, not the PID. A completed job is reported once on a later harness result.
+
+| Limit | Behavior |
+| --- | --- |
+| 60 seconds per statement | Override with `#!bash 300sec`. A timeout stops the block (exit 124). |
+| 1 MiB per statement, stdout and stderr combined | Exceeding the limit stops the block (exit 125) and keeps the first MiB. Redirect large output to a file. |
+| 400,000 bytes of combined Bash output per tool call | Above this, the result gives sizes and IDs instead of output bodies. Retrieve selected lines with `#!read`. |
+| 30 seconds to generate a harness tool call | Pi aborts generation. This timer is separate from command execution. |
+
+## Inspect a project
+
+On the first prompt of a new session, Pi can attach `bh summary` results for source names in the prompt and the working directory. These are hidden in chat but sent to the model (up to 20,000 characters, three-second timeout per summary).
 
 ```bash
-edit foo.py <<'RB'
-delete 3..8
+bh skill
+bh summary . README.md
+bh search -20 'execute|capture' . -g '*.ts'
+bh view index.ts:10-20 capture.rb:-10
+bh view index.ts 10-20 35+5 -10
+bh check npm test
+bh gcheck
+git log --oneline | bh clipout 20 100
+```
+
+- `summary` maps Ruby, Python, C, C++ and C# sources by directory. An explicitly named file can be any type. A unique file under 10,000 bytes prints in full; larger files get an approximate definition index. Ambiguous names return a file map.
+- `view` prints numbered lines. `35+5` starts at line 35 and prints five lines; `-10` means the last ten. Unchanged full reads can be suppressed within the session. Use `FILE:1-` to force a full read.
+- `search` uses ripgrep. Both `search` and `clipout` default to 40 lines and 200 characters per line. A negative line count for `clipout` selects the tail.
+- `check` saves the full log, preserves exit status, and shows the last 15 lines plus up to five error/fail/panic matches on failure. `gcheck` runs `git status --short`, `git diff --stat` and `git diff --check`.
+
+## Edit a file
+
+Use a Bash heredoc for a new file. For a patch, read the numbered source first, then pass Ruby to `edit` (also available as `bh edit`). Only run trusted input.
+
+```bash
+edit example.py <<'RB'
+delete 3..5
 insert 3, <<'PY'
 import pathlib
 import sys
 PY
-replace 12, '    timeout = 60'
+insert 8, 'timeout = 60'
 RB
 ```
 
-`replace 行番号, 文字列` はインデントを含む1行全体を置換する。`sub 行番号, 'old', 'new'` は空白を含まない単語同士の置換専用（指定行の最初の一致）。それ以外は `delete` + `insert` を使う。`delete`・`insert` は行番号または両端を含む行範囲を指定する。同じ `edit` では挿入・削除後も原文の行番号を使う。`replace` の置換文字列は実改行と文字列 `\n` のどちらも不可。DSL の評価・検証に失敗すると、その `edit` の変更は全件未反映。保存ブロックを修正して再実行する場合、同じブロック内の別コマンドは取り消されないため、再実行してよいか確認する。
+All numbers refer to the **original**, one-based lines. Deletion includes both endpoints. Insertion goes before the indicated line; an insertion inside a deleted range moves to its start. A failed DSL evaluation or validation leaves the target unchanged, not other commands in the block. The default preview shows five context lines; use `-n N` to change this or `-q` for quiet success.
 
-挿入は指定範囲の先頭行の直前で、末尾改行を補う。成功時は編集後の行番号付きで変更行と前後5行を表示する。削除のみなら削除箇所の前後を表示する。重複行はまとめ、離れた範囲は `--` で区切る。
+## Context budget
 
-同じ編集で削除する範囲内の `insert` は削除範囲の先頭に寄せる（例：`delete 34..36` と `insert 35` なら34行目に挿入）。
+`C13k/30k T38k/30k@8` shows estimates, not a model context limit.
 
-保存した原文は `cat "$(command -v 001)"` で読む。終了時に実行ファイルを削除し、セッション再開時にも復元しない。
-
-`harness` ツールへの入力例。次の2ブロックは並列に走る。
-
-```text
-#!bash
-git status --short
-#!bash
-git log -1 --oneline
-```
+- `C` counts user and assistant text, excluding thinking, images and tools. Crossing 30k triggers a warning, not deletion. Automatic compaction is disabled; manual compaction remains available.
+- `T` counts all tool calls and results. Set the threshold with `pi --tool-budget 15k` or `15000` (default 30,000). At the threshold, older tools are scheduled for removal from model input after ten model turns. At twice or three times the threshold, the cutoff advances and the remaining delay drops to at most five or one turn respectively. `@8` means eight turns left. Parallel calls count as one turn.
+- `/tool-purge` removes earlier tool calls and results from model input immediately. Conversation text, the TUI, the session record and access to current-session output IDs remain.
