@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compactChat, restoreChat, readChat } from '../chat-compact.ts';
+import { conversationTokens, toolBudget } from '../tool-budget.ts';
 
 const text = text => ({ type: 'text', text });
 const call = id => ({ type: 'toolCall', id });
@@ -15,6 +16,24 @@ function session() {
   return { branch, add, compact };
 }
 
+test('purge and compact discard review metadata but retain corrected answers', () => {
+  const { branch, add, compact } = session();
+  add('a', 'user', [text('task')]);
+  add('b', 'assistant', [text('answer')]);
+  branch.push({ type: 'custom_message', customType: 'bh-review' });
+  add('c', 'assistant', [{ type: 'thinking' }, text('BH_REVIEW_OK')]);
+  add('d', 'user', [text('again')]);
+  branch.push({ type: 'custom_message', customType: 'bh-review' });
+  add('e', 'assistant', [text('corrected')]);
+  const messages = branch.map(e => e.message ?? { role: 'custom', customType: e.customType });
+  const expected = [messages[0], messages[1], messages[4], messages[6]];
+  const budget = ms => toolBudget(ms, 30000, () => 1, new Map()).messages;
+  assert.equal(budget(messages), messages);
+  assert.equal(conversationTokens(messages, () => 1), 4);
+  assert.deepEqual(budget([...messages, { role: 'custom', customType: 'tool-purge' }]), expected);
+  assert.deepEqual(compact().slice(1), expected);
+  assert.deepEqual(branch.at(-1).details.archived, []);
+});
 test('opening text plus 5k; archive intermediate text without losing its tool call', () => {
   const { branch, add, compact } = session();
   add('a', 'user', [text('x'.repeat(6000))]);

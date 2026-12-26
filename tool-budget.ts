@@ -1,8 +1,13 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 
+export function reviewAck(m: AgentMessage) {
+  return m.role === 'assistant' &&
+    m.content.filter(b => b.type === 'text').map(b => b.text).join('').trim() === 'BH_REVIEW_OK';
+}
 export function conversationTokens(messages: AgentMessage[], estimate: (message: AgentMessage) => number) {
   let tokens = 0;
   for (const m of messages) {
+    if (reviewAck(m)) continue;
     if (m.role !== 'user' && m.role !== 'assistant') continue;
     if (typeof m.content === 'string') tokens += estimate(m);
     else tokens += estimate({ ...m, content: m.content.filter(b => b.type === 'text') });
@@ -53,7 +58,8 @@ export function toolBudget(messages: AgentMessage[], limit: number,
   const kept: AgentMessage[] = [];
   const ids: string[] = [];
   for (const m of messages.slice(0, cutoff)) {
-    if (m.role === 'custom' && m.customType === 'tool-purge') continue;
+    if (m.role === 'custom' && (m.customType === 'tool-purge' || m.customType === 'bh-review')) continue;
+    if (reviewAck(m)) continue;
     if (m.role === 'toolResult') {
       const ref = refs.get(m.toolCallId);
       if (ref) ids.push(ref);
@@ -66,6 +72,7 @@ export function toolBudget(messages: AgentMessage[], limit: number,
     role: 'custom', customType: 'tool-refs', display: false, timestamp: messages[cutoff - 1].timestamp,
     content: `Previous harness outputs (#!read): ${ids.join(' ')}`,
   });
+  const boundaryIndex = kept.length;
   kept.push(...messages.slice(cutoff));
   if (remaining) {
     const when = remaining === 1 ? 'next turn' : `in ${remaining} turns`;
@@ -75,5 +82,5 @@ export function toolBudget(messages: AgentMessage[], limit: number,
       kept[kept.length - 1] = { ...last, content: [...last.content, { type: 'text', text }] };
     } else kept.push({ role: 'custom', customType: 'tool-warning', display: false, timestamp: last.timestamp, content: text });
   }
-  return { messages: kept, tokens, remaining };
+  return { messages: kept, tokens, remaining, cutoff, boundaryIndex };
 }

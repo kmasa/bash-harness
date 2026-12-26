@@ -2,12 +2,11 @@
 
 [Installation](README.md) · [日本語](USAGE.ja.md)
 
-Ask Pi in plain language. The `#!` examples below show what the **model sends to the harness tool**, not commands to paste into a terminal. The tool accepts raw directives at the start of a line, without Markdown fences.
+Ask Pi in plain language. The `#!` examples below show what the **model sends to the `bash` tool**, not commands to paste into a terminal. The tool accepts raw directives at the start of a line, without Markdown fences. The first `#!bash` is optional. Each subsequent `#!bash` starts a parallel block.
 
 ## Run commands and read results
 
 ```text
-#!bash
 printf 'one\ntwo\n'
 #!bash
 git status --short
@@ -36,11 +35,11 @@ two
 bh check npm test &
 ```
 
-End the last statement with `&`. Use `#!jobs` to list jobs, then `#!wait [002]` with the **returned statement ID**, not the PID. A completed job is reported once on a later harness result.
+End the last statement with `&`. Use `#!jobs` to list jobs, then `#!wait [002]` with the **returned statement ID**, not the PID. User prompts and tool results (including `#!wait`) show only new numbered lines, even on completion. Esc cancels only the wait. Use the displayed `kill -- -PID` to stop the job.
 
 | Limit | Behavior |
 | --- | --- |
-| 60 seconds per statement | Override with `#!bash 300sec`. A timeout stops the block (exit 124). |
+| 60 seconds per foreground statement | Override with `#!bash 300sec`. On timeout or Esc, the running statement continues in the background and later statements in that block are skipped. Background jobs (including `&`) have no statement timeout and survive `/reload`. |
 | 1 MiB per statement, stdout and stderr combined | Exceeding the limit stops the block (exit 125) and keeps the first MiB. Redirect large output to a file. |
 | 400,000 bytes of combined Bash output per tool call | Above this, the result gives sizes and IDs instead of output bodies. Retrieve selected lines with `#!read`. |
 | No harness argument data for 10 seconds | Abort generation. No limit on total generation time. |
@@ -90,7 +89,8 @@ All numbers refer to the **original**, one-based lines. Deletion includes both e
 - `C` counts user and assistant text, excluding thinking, images and tools. Crossing 30k triggers a warning, not compaction. Pi controls when automatic compaction runs.
 - `T` counts all tool calls and results. Set the threshold with `pi --tool-budget 15k` or `15000` (default 30,000). At the threshold, older tools are scheduled for removal from model input after ten model turns. At twice or three times the threshold, the cutoff advances and the remaining delay drops to at most five or one turn respectively. `@8` means eight turns left. Parallel calls count as one turn.
 - `/bh purge` removes all earlier tool calls and results from model input. Chat and saved output IDs remain available.
-- On first launch, BH creates `~/.pi/agent/bash-harness.json` with all features enabled. Existing files are not overwritten.
+- On first launch, BH creates `~/.pi/agent/bash-harness.json` with default settings. Existing files are not overwritten.
 - Automatic compaction and plain `/compact` keep the opening message plus the latest 5k of chat and 2k of complete tool exchanges. Read older text with `#!read [chat:ID]`.
 - `/compact` with instructions still uses Pi's summary. Use `/bh compact off` to restore Pi's defaults for this session or set `"chatCompact": false` in the settings file.
-- `/bh` shows current settings. `/bh compact`, `/bh cutoff` and `/bh counts` accept `on` or `off`. `/bh reset` clears session overrides without editing the settings file.
+- Final review is off by default. Use `/bh review on` for this session or set `"review": true` in the settings file. Review adds a model request and may trigger further tool calls and edits.
+- `/bh` shows current settings. `/bh compact`, `/bh cutoff`, `/bh counts` and `/bh review` accept `on` or `off`. `/bh reset` clears session overrides without editing the settings file.

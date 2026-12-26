@@ -1,6 +1,6 @@
 {
   "name": "bash-harness",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A Pi extension that replaces built-in tools like bash, edit, and read with one harness tool. Fewer tool calls, and no JSON escaping in Freeform mode. The model can do more in one turn and write Bash directly.",
   "license": "MIT",
   "author": "kmasa",
@@ -13,6 +13,7 @@
     "index.ts",
     "bash.ts",
     "chat-compact.ts",
+    "oppi/",
     "history.ts",
     "protocol.ts",
     "read.ts",

@@ -1,6 +1,6 @@
 # bash-harness
 
-**ツールをひとつに、モデルとの往復を少なく。** [Pi](https://pi.dev/) の標準ツール `bash`・`edit`・`read` などを `harness` に置き換える拡張。複数の操作を並列実行し、過去の出力も再利用。Freeform なら JSON 用のエスケープなしで Bash を直接記述。
+**ツールをひとつに、モデルとの往復を少なく。** [Pi](https://pi.dev/) の標準ツール `bash`・`edit`・`read` などを拡張版の `bash` に置き換える拡張。複数の操作を並列実行し、過去の出力も再利用。Freeform なら JSON 用のエスケープなしで Bash を直接記述。
 
 [![Terra のリファクタリング：標準 Pi は 160 秒・12 ターン、BH / JSON は 62 秒・2 ターン、BH / Freeform は 54 秒・2 ターン。](docs/terra.ja.svg)](#ベンチマーク)
 

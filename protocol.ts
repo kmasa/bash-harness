@@ -55,6 +55,10 @@ export function parse(raw: string, split = false) {
       continue;
     }
     const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!blocks.length && !line.trim()) continue;
+    if (!blocks.length && !m && !line.startsWith('#!')) {
+      blocks.push({ mode: 'bash', marker: '#!bash', quiet: false, lines: [], seconds: 60 });
+    }
     if (!fence && !m && blocks.at(-1)?.mode !== 'bash' && /^.+#!bash$/.test(line)) {
       blocks.push({ mode: 'confirm', marker: line, lines: [] });
       continue;

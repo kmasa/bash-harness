@@ -1,6 +1,6 @@
 # bash-harness
 
-**One tool. Fewer turns.** Replace [Pi](https://pi.dev/)'s built-in `bash`, `edit`, and `read` tools with `harness`. Run commands in parallel, reuse saved output, and write Bash without JSON escaping in Freeform mode.
+**One tool. Fewer turns.** Replace [Pi](https://pi.dev/)'s built-in `bash`, `edit`, and `read` tools with one enhanced `bash` tool. Run commands in parallel, reuse saved output, and write Bash without JSON escaping in Freeform mode.
 
 [![Terra refactoring: stock Pi took 160 seconds and 12 turns, BH / JSON 62 seconds and 2 turns, and BH / Freeform 54 seconds and 2 turns.](docs/terra.svg)](#benchmarks)
 

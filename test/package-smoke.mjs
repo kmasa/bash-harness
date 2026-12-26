@@ -18,10 +18,9 @@ try {
   const { session } = await createAgentSession({ cwd: dir, resourceLoader: loader, sessionManager: SessionManager.inMemory() });
   try {
     await session.bindExtensions({});
-    const tool = session.agent.state.tools.find(t => t.name === 'harness');
-    assert.ok(tool, 'Pi did not load harness');
-    const input = `#!bash
-echo original > sample.py
+    const tool = session.agent.state.tools.find(t => t.name === 'bash');
+    assert.ok(tool, 'Pi did not load bash');
+    const input = `echo original > sample.py
 edit sample.py <<'RB'
 insert 1, "added"
 RB

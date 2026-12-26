@@ -3,6 +3,7 @@ exec "$(dirname "$0")/../run-ruby" -x "$0" "$@"
 #!/usr/bin/env ruby
 require 'optparse'
 
+$tmp = ENV['tmp']
 class Editor
   Request = Struct.new(:target, :op, :text, :order)
 
@@ -33,6 +34,15 @@ class Editor
     end
   end
 
+  def file(path, lines = nil)
+    text = File.read(path)
+    return text unless lines
+
+    source = text.lines
+    first, last = lines.is_a?(Range) ? [lines.begin, lines.end || source.size] : [lines, lines]
+    raise "invalid lines for #{path}: #{lines}" unless first >= 1 && last.between?(first, source.size)
+    source[(first - 1)...last].join
+  end
   def insert(target, text) = @requests << Request.new(target, :insert, text, @requests.size)
   def delete(target) = @requests << Request.new(target, :delete, '', @requests.size)
 

@@ -3,24 +3,37 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Job, Piece } from './bash.ts';
+import { collapseCarriageReturns } from './oppi/extension/oppi.ts';
 
 type Command = Exclude<Piece, string>;
 const title = (p: Command) => (p.source ?? '').replace(/\n[\s\S]*/, ' ...').slice(0, 240);
 const status = (p: Command) => `exit=${p.exit} elapsed=${p.elapsed}s lines=${p.lines}${p.timeout ? ' timeout' : p.limited ? ' output-limit' : ''}`;
 
+export function newJobLines(job: Job, output: string) {
+  const lines = collapseCarriageReturns(output).split('\n');
+  if (!job.result || output.endsWith('\n')) lines.pop();
+  const start = job.shownLines ?? 0;
+  return lines.slice(start).map((line, i) => `${start + i + 1}:${line}`);
+}
+
 export function jobSummary(jobs: Map<string, Job>, notifications = false) {
   const rows = [];
   for (const [log, job] of jobs) {
+    if (job.result && notifications && !job.notify) continue;
     const id = `[${basename(log)}]`;
-    if (notifications && (!job.notify || !job.result)) continue;
+    const output = job.result && !notifications ? '' : readFileSync(log, 'utf8');
     if (job.result) {
-      job.notify = false;
-      rows.push(`${id} completed ${status(job.result)} ${notifications ? `#!read ${id}` : title(job.result)}`);
+      rows.push(`${id} completed ${status(job.result)} ${title(job.result)}`);
     } else {
-      const output = readFileSync(log, 'utf8');
-      const lines = output.split('\n').length - Number(!output || output.endsWith('\n'));
       const elapsed = ((Date.now() - job.start) / 1000).toFixed(1);
+      const lines = output.split('\n').length - Number(!output || output.endsWith('\n'));
       rows.push(`${id} running pid=${job.pid} elapsed=${elapsed}s lines=${lines} ${title(job.command)}`);
+    }
+    if (notifications) {
+      const fresh = newJobLines(job, output);
+      for (const line of fresh) rows.push(line);
+      job.shownLines = (job.shownLines ?? 0) + fresh.length;
+      if (job.result) job.notify = false;
     }
   }
   return rows.join('\n');

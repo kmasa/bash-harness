@@ -34,10 +34,11 @@ type Boundary = { pid: number; previousStatus: number; cwd: string; start: numbe
 export type Piece = string | { deadline?: number; cwd: string; source: string; pin: boolean; exit: number; elapsed: string; timeout?: number; size: number; lines: number; limited?: boolean; log: string };
 
 export type Job = {
+  shownLines?: number;
   pid?: number; done: Promise<Piece[]>; cancel?: () => void;
   command: Exclude<Piece, string>; start: number; result?: Exclude<Piece, string>; notify: boolean;
 };
-export async function run(lines: string[], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 60, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>, agentBin?: string): Promise<Piece[]> {
+export async function run(lines: string[], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 60, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>, agentBin?: string, initialWords?: string): Promise<Piece[]> {
   const dir = await mkdtemp(join(tmpdir(), 'bash-harness-'));
   const script = join(dir, 'block');
   const marker = randomUUID();
@@ -75,8 +76,13 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
       return out;
     }, []);
     const commands = spans.map(({ start, end }) => bytes.toString('utf8', start, end));
-    // Reserve a log for a possible Bash diagnostic even if there are no statements.
-    const ids = Array.from({ length: commands.length || 1 }, () => saved.nextId());
+    // Only the first log is needed before Bash reports a statement boundary.
+    const ids = [saved.nextId()];
+    function appendSkipped(pieces: Piece[], count: number) {
+      if (count >= commands.length) return;
+      for (const source of commands.slice(count)) pieces.push(`[---] $ ${source}\n`);
+      pieces.push('[---] aborted.\n');
+    }
     const pins = spans.map(({ end }) => /^[ \t]+#!read[ \t]*$/.test(bytes.toString("utf8", end, bytes.indexOf(10, end))));
     // Keep the shell in the foreground of its supervisor, not of the tool call.
     if (background !== undefined) bytes[background] = 32;
@@ -91,19 +97,20 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
       : `>"$OUTPUT/${id}" 2>&1`;
     let instrumented = `exec 8>&1 9<&0 </dev/null ${redirect(ids[0])}
 ${mark}() {
-  if [[ "$2" != "${ids[0]}" ]]; then
-    ${windows ? 'exec >/dev/null 2>&1; wait "$_bh_sink"' : ''}
-    exec ${redirect('$2')}
-  fi
+  ${windows ? 'if [[ "$2" != 0 ]]; then exec >/dev/null 2>&1; wait "$_bh_sink"; fi' : ''}
   builtin printf '%s\\0' "$$:$1:$PWD" >&8
   local _bh_reply
-  builtin read -r -n1 -u 9 _bh_reply || exit 1
+  IFS= builtin read -r -u 9 _bh_reply || exit 1
+  if [[ -z "$_bh_reply" ]]; then exit "$1"; fi
+  if [[ "$2" != 0 ]]; then
+    exec ${redirect('$_bh_reply')}
+  fi
   return "$1"
 }
 `;
     let pos = 0;
     for (const [i, { start }] of spans.entries()) {
-      instrumented += bytes.toString('utf8', pos, start) + `${mark} "$?" ${ids[i]}; `;
+      instrumented += bytes.toString('utf8', pos, start) + `${mark} "$?" ${i}; `;
       pos = start;
     }
     await writeFile(script, instrumented + bytes.toString('utf8', pos));
@@ -121,7 +128,9 @@ ${mark}() {
     const output = join(saved.dir, 'output');
     const [program, args] = shellCommand([saved.dir, tools, ...(agentBin ? [agentBin] : [])], [
       `SCRATCH=${shellPath(join(saved.dir, 'scratch'))}`,
-      `BH_READ_DIR=${shellPath(join(saved.dir, 'reads'))}`,
+      `tmp=${shellPath(join(saved.dir, 'scratch'))}`,
+      `BH_READ_DIR=${shellPath(join(saved.dir, initialWords === undefined ? 'reads' : 'initial-reads'))}`,
+      ...(initialWords === undefined ? [] : ['BH_INITIAL=1', `BH_SUMMARY_WORDS=${initialWords}`]),
       `OUTPUT=${shellPath(output)}`,
     ], ['bash', '--noprofile', '--norc', shellPath(script)]);
     signal?.throwIfAborted();
@@ -146,7 +155,18 @@ ${mark}() {
       }
     }
     const cancel = () => stop('cancelled');
-    const timer = setTimeout(() => stop('timeout'), seconds * 1000);
+    const abort = () => detach('cancelled');
+    const timer = setTimeout(() => detach('timeout'), seconds * 1000);
+    function detach(why: 'timeout' | 'cancelled' | 'background') {
+      if (detached || reason || child.exitCode !== null || child.signalCode !== null) return;
+      if (!jobs || initialWords !== undefined || !records.length) return stop(why);
+      clearTimeout(timer);
+      detached = true;
+      const pieces = piecesFor(records);
+      const current = pieces.at(-1)!;
+      if (why === 'timeout' && typeof current !== 'string') current.timeout = seconds;
+      started.resolve(pieces);
+    }
     const watcher = watch(output, (_, name) => {
       const current = records.at(-1);
       if (current && (!name || name === ids[records.length - 1])
@@ -164,35 +184,31 @@ ${mark}() {
       for (let i = data.indexOf(10); i !== -1; i = data.indexOf(10, i + 1)) record.lines++;
     }
 
-    signal?.addEventListener('abort', cancel);
+    signal?.addEventListener('abort', abort);
     const done = finish();
     try {
-      if (background === undefined) return await done;
       const result = await Promise.race([started.promise, done]);
-      const last = result[commands.length - 1];
-      if (last && typeof last !== 'string') {
-        const job: Job = {
-          command: last, start: last.deadline ? last.deadline - seconds * 1000 : Date.now(), notify: detached,
-          done: done.then(pieces => {
-            const result = pieces[commands.length - 1];
-            if (typeof result !== 'string') job.result = result;
-            return pieces.slice(commands.length - 1);
-          }),
-        };
-        if (detached) {
-          saved.record(result.slice(0, -1));
-          job.pid = pid;
-          job.cancel = cancel;
-          job.done.finally(() => {
-            delete job.cancel;
-            return cleanup();
-          }).catch(() => {});
-        }
-        jobs!.set(last.log, job);
-      }
+      if (!detached) return result;
+      const index = result.length - 1;
+      const last = result[index] as Exclude<Piece, string>;
+      saved.record(result.slice(0, index));
+      const job: Job = {
+        command: last, start: records[index].start * 1000, notify: true,
+        pid: windows ? shellPid : pid, cancel,
+        done: done.then(pieces => {
+          job.result = pieces[index] as Exclude<Piece, string>;
+          return pieces.slice(index);
+        }),
+      };
+      job.done.finally(() => {
+        delete job.cancel;
+        return cleanup();
+      }).catch(() => {});
+      jobs!.set(last.log, job);
+      appendSkipped(result, index + 1);
       return result;
     } finally {
-      signal?.removeEventListener('abort', cancel);
+      signal?.removeEventListener('abort', abort);
     }
 
     async function finish(): Promise<Piece[]> {
@@ -200,6 +216,12 @@ ${mark}() {
       child.stderr.setEncoding('utf8').on('data', data => { stderr += data; });
       child.stdin.on('error', () => stop('broken-pipe'));
       let launchError: Error | undefined;
+      // Daemons can inherit fd 8/9. Bash waits for an ACK at every boundary,
+      // so once it exits there are no more notifications to read.
+      if (!windows) child.once('exit', () => {
+        child.stdin.destroy();
+        child.stdout.push(null);
+      });
       const closed = new Promise<number>(resolve => {
         child.once('error', error => { launchError = error; });
         child.once('close', (code, sig) => resolve(code ?? (128 + (sig ? constants.signals[sig] : 0))));
@@ -215,24 +237,30 @@ ${mark}() {
           // The next statement is blocked on stdin until we check the previous output.
           if (previous) measure(previous);
           if (reason) continue;
+          // A detached statement finished. Exit without starting the next one.
+          if (detached) {
+            child.stdin.write('\n');
+            continue;
+          }
           const first = pending.indexOf(':');
           const sep = pending.indexOf(':', first + 1);
           shellPid = Number(pending.slice(0, first));
+          if (previous) ids.push(saved.nextId());
           records.push({ pid: pid!, previousStatus: Number(pending.slice(first + 1, sep)),
             cwd: pending.slice(sep + 1, -1), start: Date.now() / 1000,
             log: join(output, ids[records.length]), size: 0, lines: 0 });
           pending = '';
           timer.refresh();
-          child.stdin.write('.');
+          child.stdin.write(ids.at(-1) + '\n');
           if (background !== undefined && records.length === commands.length) {
-            detached = true;
-            started.resolve(piecesFor(records));
+            detach('background');
           } else if (progress) {
             const pieces = piecesFor(records);
             if (records.length < commands.length) pieces.push(commands.slice(records.length).join('\n') + '\n');
             progress(pieces);
           }
         }
+        if (!windows) child.stdout.destroy();
         code = await closed;
         if (launchError) throw launchError;
       } finally {
@@ -249,10 +277,7 @@ ${mark}() {
       if (reason === 'output-limit') code = 125;
       const pieces = piecesFor(records, code, Date.now() / 1000, reason);
       saved.record(detached ? pieces.slice(-1) : pieces);
-      const count = records.length;
-      if (count && count < commands.length) {
-        for (const source of commands.slice(count)) pieces.push(`$ ${source}\n[---] aborted.\n`);
-      }
+      if (!detached && records.length) appendSkipped(pieces, records.length);
       return [...pieces, stderr];
     }
   } finally {

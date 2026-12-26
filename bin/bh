@@ -1,17 +1,12 @@
 #!/bin/bash
-exec "$(dirname "$0")/../run-ruby" -x "$0" "$@"
-#!/usr/bin/env ruby
-def cmd(name, opt: nil, &action)
-  (@commands ||= {})[name] = [opt, action]
-end
-
-ENV['RIA_PWD'] = Dir.pwd
-load File.join(__dir__, 'Riafile')
-name = ARGV.shift
-if !name || %w[-h --help].include?(name)
-  @commands.each { |key, (opt, _)| puts "bh #{key} #{opt}".rstrip }
-  exit
-end
-opt, action = @commands.fetch(name) { abort "unknown bh command: #{name}" }
-abort "usage: bh #{name} #{opt}" if opt == '<args...>' && ARGV.empty?
-action.call(ARGV)
+bin=$(cd "$(dirname "$0")" && pwd)
+export RIA_COMMAND_NAME=bh RIA_SILENCE=1 RIA_SELECTED_RUNTIME="$bin/ria.dist.rb"
+if [[ $# == 0 || $1 == -h || $1 == --help ]]; then
+  exec "$bin/../run-ruby" -EUTF-8 -r"$bin/ria.dist.rb" -e '
+    puts "bash-harness(bh)"
+    Riafile.new(ARGV.first).commands.each_value do |item|
+      puts "bh #{item.name}#{item.opt_text}".ljust(49) + " " + item.list_text
+    end
+  ' "$bin/Riafile"
+fi
+exec "$bin/../run-ruby" -EUTF-8 "$bin/ria.dist.rb" --riafile "$bin/Riafile" "$@"

@@ -1,5 +1,6 @@
 import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import { reviewAck } from './tool-budget.ts';
 
 export const chatLimit = 30_000;
 export const chatRef = /^\[chat:([\w-]+)\]$/;
@@ -7,6 +8,7 @@ export const chatRef = /^\[chat:([\w-]+)\]$/;
 function chat(entry: SessionEntry) {
   if (entry.type !== 'message') return;
   const m = entry.message;
+  if (reviewAck(m)) return;
   if (m.role !== 'assistant' && m.role !== 'user') return;
   if (typeof m.content === 'string') return m.content ? { ...m, content: m.content } : undefined;
   const content = m.content.filter(b => b.type === 'text');
