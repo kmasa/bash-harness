@@ -14,7 +14,7 @@ try {
   const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
   npm(`install --prefix "${dir}" --no-audit --no-fund --foreground-scripts "${join(dir, `bash-harness-${version}.tgz`)}"`);
   const ext = join(dir, 'node_modules', 'bash-harness');
-  const loader = new DefaultResourceLoader({ cwd: dir, additionalExtensionPaths: [ext] });
+  const loader = new DefaultResourceLoader({ cwd: dir, agentDir: process.env.PI_CODING_AGENT_DIR, additionalExtensionPaths: [ext] });
   await loader.reload();
   const { session } = await createAgentSession({ cwd: dir, resourceLoader: loader, sessionManager: SessionManager.inMemory() });
   try {
