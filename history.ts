@@ -42,7 +42,7 @@ export class Blocks {
   private sequence = 0;
   nextId() {
     let n = ++this.sequence, id = '';
-    while (n) { id = digits[n % 62] + id; n = Math.floor(n / 62); }
+    while (n) { id = digits[n % digits.length] + id; n = Math.floor(n / digits.length); }
     id = id.padStart(3, '0');
     return id;
   }

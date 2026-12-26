@@ -1,0 +1,26 @@
+name: Package smoke test
+on:
+  push:
+    branches: [ci/windows-smoke]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04-arm, ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node -p "process.platform + ' ' + process.arch + ' ' + process.version"
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: node --test test/bash.test.mjs test/chat-compact.test.mjs test/generation.test.mjs
+      - run: node test/package-smoke.mjs

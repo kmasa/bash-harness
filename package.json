@@ -1,6 +1,6 @@
 {
   "name": "bash-harness",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "A Pi extension that replaces built-in tools like bash, edit, and read with one harness tool. Fewer tool calls, and no JSON escaping in Freeform mode. The model can do more in one turn and write Bash directly.",
   "license": "MIT",
   "author": "kmasa",
@@ -20,7 +20,6 @@
     "tui.ts",
     "install.mjs",
     "bin/",
-    "capture.rb",
     "install-ruby.sh",
     "run-ruby",
     "README.ja.md",

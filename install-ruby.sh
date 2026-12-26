@@ -2,11 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 version=4.0.10
-# On Windows keep the Linux runtime (including symlinks) off the mounted Windows drive.
-if [[ ${1:-} == --wsl ]]; then
-  mkdir -p "$HOME/.cache/bash-harness/$version"
-  cd "$HOME/.cache/bash-harness/$version"
-fi
 # Homebrew/brew: Library/Homebrew/vendor/portable-ruby-{x86_64,arm64}-{linux,darwin}
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) sha=de39ccc6459a91489fbf5e34d4b556e6bfd20a53a0c8104d17ee84e7ab34334f ;;

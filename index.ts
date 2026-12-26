@@ -189,8 +189,9 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
     outputRefs.clear();
     conversationWarned = false;
   });
-  pi.on('session_shutdown', () => {
+  pi.on('session_shutdown', async () => {
     for (const job of jobs.values()) job.cancel?.();
+    await Promise.allSettled([...jobs.values()].map(job => job.done));
     jobs.clear();
     return saved.close();
   });
@@ -337,7 +338,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
           }
           if (b.mode !== 'bash') return;
           const progress = update && ctx.hasUI ? (pieces: Piece[]) => show(i, pieces) : undefined;
-          const pieces = await run(b.lines, pi.exec, ctx.cwd, saved, signal, b.seconds, progress, jobs, agentBin);
+          const pieces = await run(b.lines, ctx.cwd, saved, signal, b.seconds, progress, jobs, agentBin);
           pending--;
           show(i, pieces);
         }));

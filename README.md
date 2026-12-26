@@ -14,10 +14,10 @@ Stock Pi and BH ran in separate batches. Times include retries after two stock P
 pi install npm:bash-harness
 ```
 
-- **Linux** (x64 / arm64): npm release. **macOS** (Intel / Apple silicon) and **Windows** (WSL 2): experimental, source build only.
-- `pi install git:github.com/kmasa/bash-harness` (macOS / Windows)
-- **Windows:** install a default WSL 2 Linux distribution with Bash, `curl`, `tar`, and `ripgrep`. Windows Pi runs commands inside WSL, not PowerShell. Use local drives mounted under `/mnt`.
-- **Ruby 4.0.10:** downloaded and SHA-256 verified during installation. Requires install scripts, Bash, `curl`, `tar`, and `sha256sum` (`shasum` on macOS). `bh summary` and `bh search` use `rg`.
+- **Linux** (x64 / arm64) and **macOS** (Intel / Apple silicon): Bash, `curl`, `tar`, and `sha256sum` (`shasum` on macOS).
+- **Windows** (x64): install [Git for Windows](https://gitforwindows.org/) in its default location. Pi runs Git Bash directly. No WSL required.
+- **Ruby 4.0.10:** downloaded and SHA-256 verified during installation. Windows uses the built-in `curl.exe` and `tar.exe`.
+- Allow install scripts. `bh summary` and `bh search` use `rg`.
 
 ## How it works
 
@@ -81,6 +81,23 @@ RB
 - Refactoring passes: stock Pi 20/20, BH / JSON 18/20, BH / Freeform 19/20.
 
 </details>
+
+### Check the numbers or run your own comparison
+
+From a Git checkout, rebuild the charts' medians from [all 120 runs](benchmark/published.csv) with Python 3.11+. No API key or Docker needed.
+
+```sh
+./benchmark/run.sh published
+```
+
+To run Task 2 once per setup with your own model, start Docker and export `EVAL_API_KEY`, `EVAL_BASE_URL` and `EVAL_MODEL` for a Chat Completions endpoint. **Uses paid API calls.**
+
+```sh
+./benchmark/run.sh
+```
+
+- The last line is the absolute path to the HTML report. Open it in a browser.
+- Live runs compare stock Pi with the current BH / JSON checkout, not the three-way Freeform benchmark. [Options and resume behavior](benchmark/README.md)
 
 ## Compaction
 

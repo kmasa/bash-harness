@@ -1,5 +1,4 @@
 #!/bin/bash
 ruby="${BASH_SOURCE[0]%/*}/runtime/bin/ruby"
-if [[ ${BH_WSL:-} == 1 ]]; then ruby="$HOME/.cache/bash-harness/4.0.10/runtime/bin/ruby"; fi
 [[ -x "$ruby" ]] || ruby=ruby
 exec "$ruby" --disable-gems "$@"

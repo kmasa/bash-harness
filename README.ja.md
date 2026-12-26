@@ -14,10 +14,10 @@
 pi install npm:bash-harness
 ```
 
-- **Linux**（x64 / arm64）：npm 公開版。**macOS**（Intel / Apple silicon）・**Windows**（WSL 2）：ソース版で試験対応
-- `pi install git:github.com/kmasa/bash-harness` (macOS / Windows)
-- **Windows**：既定の WSL 2 ディストリビューションに Bash・`curl`・`tar`・`ripgrep` が必要。Windows 版 Pi から WSL 内で実行。対象は `/mnt` 配下にマウントしたローカルドライブ
-- **Ruby 4.0.10**：インストール時に自動取得・SHA-256 検証。インストールスクリプトの実行許可と Bash・`curl`・`tar`・`sha256sum`（macOS は `shasum`）が必要。`bh summary`・`bh search` は `rg` を使用
+- **Linux**（x64 / arm64）・**macOS**（Intel / Apple silicon）：Bash・`curl`・`tar`・`sha256sum`（macOS は `shasum`）が必要
+- **Windows**（x64）：標準の場所に [Git for Windows](https://gitforwindows.org/) をインストール。Windows 版 Pi から Git Bash を使用。WSL 不要
+- **Ruby 4.0.10**：インストール時に自動取得・SHA-256 検証。Windows では OS 付属の `curl.exe`・`tar.exe` を使用
+- インストールスクリプトの実行許可が必要。`bh summary`・`bh search` は `rg` を使用
 
 ## コンセプト
 
@@ -82,6 +82,25 @@ RB
 - リファクタリングの合格数：標準 Pi 20/20、BH / JSON 18/20、BH / Freeform 19/20
 
 </details>
+
+### 掲載値の検算と追試
+
+Git で取得したリポジトリのルートから実行。最後の行に表示される HTML の絶対パスをブラウザで開く。
+
+**掲載値を検算** — [全120件の記録](benchmark/published.csv)から中央値と合格数を再集計。Python 3.11+ のみ。API キー・Docker 不要。
+
+```sh
+./benchmark/run.sh published
+```
+
+**自分のモデルで追試** — 課題 2 を標準 Pi と手元の BH / JSON で各1回。API 料金が発生。
+
+- Docker を起動し、Chat Completions 用の `EVAL_API_KEY`・`EVAL_BASE_URL`・`EVAL_MODEL` を環境変数に設定
+- 掲載グラフと異なり、Freeform を含まない2構成での比較。[課題・回数の指定と再開方法](benchmark/README.md)
+
+```sh
+./benchmark/run.sh
+```
 
 ## 圧縮
 
