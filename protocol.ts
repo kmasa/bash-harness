@@ -1,7 +1,6 @@
 import { parse as parseShell, RedirOperator, walk } from 'sh-syntax/sync';
 
-function insideHeredoc(lines: string[]) {
-  if (!lines.some(line => line.includes('<<'))) return false;
+function isIncompleteShell(lines: string[]) {
   let open = false;
   try {
     walk(parseShell(lines.join('\n') + '\n'), node => {
@@ -9,7 +8,7 @@ function insideHeredoc(lines: string[]) {
           && !node.closePos.line) open = true;
     });
   } catch {
-    // An incomplete compound command may contain a heredoc. Never split it into parallel jobs.
+    // Never split an unfinished string or compound command into parallel jobs.
     return true;
   }
   return open;
@@ -20,7 +19,7 @@ export function parse(raw: string, split = false) {
   let fence = '';
   for (const line of raw.split(/\r?\n/)) {
     const previous = blocks.at(-1);
-    if (previous?.mode === 'bash' && line.startsWith('#!') && insideHeredoc(previous.lines)) {
+    if (previous?.mode === 'bash' && line.startsWith('#!') && isIncompleteShell(previous.lines)) {
       previous.lines.push(line);
       continue;
     }

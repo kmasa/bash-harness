@@ -133,3 +133,11 @@ test('Windows launcher keeps WSL paths and arguments with spaces intact', async 
     Object.defineProperty(process, 'platform', original);
   }
 });
+
+test('directives inside multiline shell strings are literal, not parallel jobs', () => {
+  for (const quote of ["'", '"', "$'"]) {
+    const lines = [`printf '%s\\n' ${quote}first`, '#!bash', 'echo hello', '#!read secret', `# end${quote.at(-1)}`];
+    const blocks = parse(['#!bash', ...lines, '#!bash', 'echo ok'].join('\n'));
+    assert.deepEqual(blocks.map(b => b.lines), [lines, ['echo ok']]);
+  }
+});
