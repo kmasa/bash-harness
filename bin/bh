@@ -1,0 +1,15 @@
+#!/usr/bin/env ruby
+def cmd(name, opt: nil, &action)
+  (@commands ||= {})[name] = [opt, action]
+end
+
+ENV['RIA_PWD'] = Dir.pwd
+load File.join(__dir__, 'Riafile')
+name = ARGV.shift
+if !name || %w[-h --help].include?(name)
+  @commands.each { |key, (opt, _)| puts "bh #{key} #{opt}".rstrip }
+  exit
+end
+opt, action = @commands.fetch(name) { abort "unknown bh command: #{name}" }
+abort "usage: bh #{name} #{opt}" if opt == '<args...>' && ARGV.empty?
+action.call(ARGV)

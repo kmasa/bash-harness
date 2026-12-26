@@ -1,0 +1,15 @@
+{
+  "name": "bash-harness",
+  "version": "0.1.0",
+  "keywords": ["pi-package"],
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "scripts": {
+    "test": "node --test test/bash.test.mjs && bash test/bh.sh && bash test/edit.sh"
+  },
+  "dependencies": {
+    "sh-syntax": "^0.8.7"
+  },
+  "type": "module"
+}
