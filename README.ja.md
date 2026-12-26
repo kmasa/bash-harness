@@ -14,10 +14,10 @@
 pi install npm:bash-harness
 ```
 
-- **Linux**（x64 / arm64）：npm 公開版。**macOS**（Intel / Apple silicon）・**Windows**（WSL 2）：ソース版で試験対応
-- `pi install git:github.com/kmasa/bash-harness` (macOS / Windows)
-- **Windows**：既定の WSL 2 ディストリビューションに Bash・`curl`・`tar`・`ripgrep` が必要。Windows 版 Pi から WSL 内で実行。対象は `/mnt` 配下にマウントしたローカルドライブ
-- **Ruby 4.0.10**：インストール時に自動取得・SHA-256 検証。インストールスクリプトの実行許可と Bash・`curl`・`tar`・`sha256sum`（macOS は `shasum`）が必要。`bh summary`・`bh search` は `rg` を使用
+- **Linux**（x64 / arm64）・**macOS**（Intel / Apple silicon、試験対応）：Bash・`curl`・`tar`・`sha256sum`（macOS は `shasum`）が必要
+- **Windows**（x64、開発版で試験対応）：標準の場所に [Git for Windows](https://gitforwindows.org/) をインストール。Windows 版 Pi から Git Bash を使用。WSL 不要
+- **Ruby 4.0.10**：インストール時に自動取得・SHA-256 検証。Windows では OS 付属の `curl.exe`・`tar.exe` を使用
+- インストールスクリプトの実行許可が必要。`bh summary`・`bh search` は `rg` を使用
 
 ## コンセプト
 

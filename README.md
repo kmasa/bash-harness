@@ -14,10 +14,10 @@ Stock Pi and BH ran in separate batches. Times include retries after two stock P
 pi install npm:bash-harness
 ```
 
-- **Linux** (x64 / arm64): npm release. **macOS** (Intel / Apple silicon) and **Windows** (WSL 2): experimental, source build only.
-- `pi install git:github.com/kmasa/bash-harness` (macOS / Windows)
-- **Windows:** install a default WSL 2 Linux distribution with Bash, `curl`, `tar`, and `ripgrep`. Windows Pi runs commands inside WSL, not PowerShell. Use local drives mounted under `/mnt`.
-- **Ruby 4.0.10:** downloaded and SHA-256 verified during installation. Requires install scripts, Bash, `curl`, `tar`, and `sha256sum` (`shasum` on macOS). `bh summary` and `bh search` use `rg`.
+- **Linux** (x64 / arm64) and **macOS** (Intel / Apple silicon, experimental): Bash, `curl`, `tar`, and `sha256sum` (`shasum` on macOS).
+- **Windows** (x64, experimental in the development build): install [Git for Windows](https://gitforwindows.org/) in its default location. Windows Pi runs Git Bash directly. No WSL required.
+- **Ruby 4.0.10:** downloaded and SHA-256 verified during installation. Windows uses the built-in `curl.exe` and `tar.exe`.
+- Allow install scripts. `bh summary` and `bh search` use `rg`.
 
 ## How it works
 

@@ -7,10 +7,9 @@ import { run } from '../bash.ts';
 
 test('a heredoc warning before the first boundary shares the command log', async t => {
   const lines = ["cat <<'RB'", 'hello', ' RB'];
-  const exec = async (...args) => ({ ...await promisify(execFile)(...args), code: 0 });
   const saved = await Blocks.create();
   t.after(() => saved.close());
-  const pieces = await run(lines, exec, process.cwd(), saved);
+  const pieces = await run(lines, process.cwd(), saved);
   const commands = pieces.filter(p => typeof p !== 'string');
   assert.equal(commands.length, 1);
   assert.equal(commands[0].source.trimEnd(), lines.join('\n'));
@@ -27,12 +26,8 @@ test('background job: live output, separate shell, wait and exit status', async 
   const saved = await Blocks.create();
   const jobs = new Map();
   t.after(() => saved.close());
-  const exec = async (...args) => {
-    try { return { ...await promisify(execFile)(...args), code: 0 }; }
-    catch (error) { return error; }
-  };
   const bash = async (...lines) => {
-    const pieces = await run(lines, exec, process.cwd(), saved, undefined, 5, undefined, jobs);
+    const pieces = await run(lines, process.cwd(), saved, undefined, 5, undefined, jobs);
     return pieces.filter(p => typeof p !== 'string');
   };
   const [first, bg] = await bash('echo normal', '{ echo live; while [ ! -e "$OUTPUT/go" ]; do sleep .05; done; echo done >&2; exit 7; } &');
@@ -67,27 +62,42 @@ test('background job: live output, separate shell, wait and exit status', async 
 test('counts empty, unterminated and multi-chunk output while capturing', async t => {
   const saved = await Blocks.create();
   t.after(() => saved.close());
-  const exec = async (...args) => ({ ...await promisify(execFile)(...args), code: 0 });
-  const pieces = await run(['true', "printf 'a\\n\\nb'", "printf '%150000s\\nend\\n' x"], exec, process.cwd(), saved);
+  const pieces = await run(['true', "printf 'a\\n\\nb'", "printf '%150000s\\nend\\n' x"], process.cwd(), saved);
   assert.deepEqual(pieces.filter(p => typeof p !== 'string').map(p => p.lines), [0, 3, 2]);
 });
 
-test('pre-reload supervisor invocation needs neither OUTPUT nor IDs', async t => {
+test('one shell preserves state, status and per-statement stdout/stderr', async t => {
   const saved = await Blocks.create();
   t.after(() => saved.close());
-  const script = `${saved.dir}/${await saved.save(['echo ok'])}`;
-  await promisify(execFile)('env', ['-u', 'OUTPUT', `TMPDIR=${saved.dir}`, './run-ruby', 'capture.rb', script, '5', '--progress']);
-  const { records } = JSON.parse(await readFile(script + '.json', 'utf8'));
-  assert.equal(await readFile(records[0].log, 'utf8'), 'ok\n');
-  assert.equal(JSON.parse(await readFile(script + '.progress', 'utf8'))[1], 0);
+  const pieces = await run(['cd scratch', 'export X=ok', 'echo err >&2', 'false',
+    'echo "$?:$X:${PWD##*/}"', 'cat "$OUTPUT/003"'], saved.dir, saved);
+  assert.equal(pieces[3].exit, 1);
+  assert.equal(await readFile(pieces[4].log, 'utf8'), '1:ok:scratch\n');
+  assert.equal(await readFile(pieces[5].log, 'utf8'), 'err\n');
+});
+
+test('output limit and timeout prevent the next statement from running', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  for (const [cmd, seconds, exit] of [['head -c 1048577 /dev/zero', 5, 125], ['head -c 2097152 /dev/zero && sleep 2', 1, 125], ['sleep 5', 0.3, 124]]) {
+    const [p] = await run([cmd, 'touch unexpected'], saved.dir, saved, undefined, seconds);
+    assert.equal(p.exit, exit);
+    if (exit === 125) assert.equal((await lstat(p.log)).size, 1048576);
+    await assert.rejects(lstat(`${saved.dir}/unexpected`), { code: 'ENOENT' });
+  }
+});
+
+test('spawn errors reject the block without crashing Node', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  await assert.rejects(run(['echo ok'], `${saved.dir}/missing`, saved), { code: 'ENOENT' });
 });
 
 test('SCRATCH persists between blocks in one session', async t => {
   const saved = await Blocks.create();
   t.after(() => saved.close());
-  const exec = async (...args) => ({ ...await promisify(execFile)(...args), code: 0 });
-  await run(['echo hello > "$SCRATCH/sample"'], exec, process.cwd(), saved);
-  const [piece] = await run(['cat "$SCRATCH/sample"'], exec, process.cwd(), saved);
+  await run(['echo hello > "$SCRATCH/sample"'], process.cwd(), saved);
+  const [piece] = await run(['cat "$SCRATCH/sample"'], process.cwd(), saved);
   assert.equal(await readFile(piece.log, 'utf8'), 'hello\n');
 });
 
@@ -98,8 +108,7 @@ test('heredoc content cannot start parallel blocks or other directives', async t
   assert.deepEqual(blocks.map(b => b.lines), [lines, ['echo ok']]);
   const saved = await Blocks.create();
   t.after(() => saved.close());
-  const exec = async (...args) => ({ ...await promisify(execFile)(...args), code: 0 });
-  await run(blocks[0].lines, exec, saved.dir, saved);
+  await run(blocks[0].lines, saved.dir, saved);
   assert.equal(await readFile(`${saved.dir}/example`, 'utf8'), body.join('\n') + '\n');
   await assert.rejects(lstat(`${saved.dir}/unexpected`), { code: 'ENOENT' });
 });
@@ -115,23 +124,12 @@ test('multiple heredocs, tab stripping, missing delimiters and non-heredoc shift
   assert.equal(parse('#!bash\ncat <<END\n#!bash\necho data').length, 1);
 });
 
-test('Windows launcher keeps WSL paths and arguments with spaces intact', async () => {
-  const { wslPath, shellCommand } = await import('../bash.ts');
-  assert.equal(wslPath('C:\\Users\\Test User\\output'), '/mnt/c/Users/Test User/output');
-  const original = Object.getOwnPropertyDescriptor(process, 'platform');
-  try {
-    Object.defineProperty(process, 'platform', { value: 'win32' });
-    const [program, argv] = shellCommand(['D:\\Pi tools'], ['BH_SUMMARY_WORDS=one two'], ['printf', '%s', '$(echo secret)']);
-    assert.equal(program, 'wsl.exe');
-    assert.deepEqual(argv.slice(0, 2), ['--exec', 'bash']);
-    assert.equal(argv[5], '/mnt/d/Pi tools');
-    if (original.value !== 'win32') {
-      const { stdout } = await promisify(execFile)('bash', argv.slice(2));
-      assert.equal(stdout, '$(echo secret)');
-    }
-  } finally {
-    Object.defineProperty(process, 'platform', original);
-  }
+test('Git Bash paths and arguments with spaces stay intact', async () => {
+  const { gitPath, shellCommand } = await import('../bash.ts');
+  assert.equal(gitPath('C:\\Users\\Test User\\output'), '/c/Users/Test User/output');
+  const [program, argv] = shellCommand([], ['BH_SUMMARY_WORDS=one two'], ['printf', '%s', '$(echo secret)']);
+  const { stdout } = await promisify(execFile)(program, argv);
+  assert.equal(stdout, '$(echo secret)');
 });
 
 test('directives inside multiline shell strings are literal, not parallel jobs', () => {
@@ -139,5 +137,20 @@ test('directives inside multiline shell strings are literal, not parallel jobs',
     const lines = [`printf '%s\\n' ${quote}first`, '#!bash', 'echo hello', '#!read secret', `# end${quote.at(-1)}`];
     const blocks = parse(['#!bash', ...lines, '#!bash', 'echo ok'].join('\n'));
     assert.deepEqual(blocks.map(b => b.lines), [lines, ['echo ok']]);
+  }
+});
+
+test('cancellation stops native descendants before they can write', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const controller = new AbortController();
+  const [p] = await run([
+    `node -e 'setTimeout(()=>require("fs").writeFileSync("leaked","oops"),1000)'`,
+    'touch next',
+  ], saved.dir, saved, controller.signal, 5, () => setTimeout(() => controller.abort(), 300));
+  assert.notEqual(p.exit, 0);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  for (const name of ['leaked', 'next']) {
+    await assert.rejects(lstat(`${saved.dir}/${name}`), { code: 'ENOENT' });
   }
 });

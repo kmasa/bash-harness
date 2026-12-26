@@ -54,7 +54,7 @@ On the first prompt of a new session, Pi can attach `bh summary` results for sou
 bh skill
 bh summary . README.md
 bh search -20 'execute|capture' . -g '*.ts'
-bh view index.ts:10-20 capture.rb:-10
+bh view index.ts:10-20 bash.ts:-10
 bh view index.ts 10-20 35+5 -10
 bh check npm test
 bh gcheck

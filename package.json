@@ -20,7 +20,6 @@
     "tui.ts",
     "install.mjs",
     "bin/",
-    "capture.rb",
     "install-ruby.sh",
     "run-ruby",
     "README.ja.md",

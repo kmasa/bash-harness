@@ -1,0 +1,21 @@
+name: Windows smoke test
+on:
+  push:
+    branches: [ci/windows-smoke]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: node --test test/bash.test.mjs test/chat-compact.test.mjs test/generation.test.mjs
+      - run: node test/package-smoke.mjs
