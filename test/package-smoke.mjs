@@ -8,11 +8,10 @@ const dir = mkdtempSync(join(tmpdir(), 'bh package '));
 process.env.PI_CODING_AGENT_DIR = join(dir, 'agent');
 const { createAgentSession, DefaultResourceLoader, SessionManager } = await import('@earendil-works/pi-coding-agent');
 try {
-  const npm = command => execFileSync(process.platform === 'win32' ? 'cmd.exe' : 'sh',
-    process.platform === 'win32' ? ['/d', '/c', `npm ${command}`] : ['-c', `npm ${command}`], { stdio: 'inherit' });
-  npm(`pack --pack-destination "${dir}" --silent`);
+  const npm = command => execFileSync(command, { stdio: 'inherit' });
+  npm(`npm pack --pack-destination "${dir}"`);
   const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
-  npm(`install --prefix "${dir}" --no-audit --no-fund --foreground-scripts "${join(dir, `bash-harness-${version}.tgz`)}"`);
+  npm(`npm install --prefix "${dir}" --no-audit --no-fund --foreground-scripts "${join(dir, `bash-harness-${version}.tgz`)}"`);
   const ext = join(dir, 'node_modules', 'bash-harness');
   const loader = new DefaultResourceLoader({ cwd: dir, agentDir: process.env.PI_CODING_AGENT_DIR, additionalExtensionPaths: [ext] });
   await loader.reload();
