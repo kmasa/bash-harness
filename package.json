@@ -1,6 +1,20 @@
 {
   "name": "bash-harness",
   "version": "0.2.0",
+  "description": "A Pi extension that replaces built-in tools like bash, edit, and read with one harness tool. Fewer tool calls, and no JSON escaping in Freeform mode. The model can do more in one turn and write Bash directly.",
+  "license": "MIT",
+  "author": "kmasa",
+  "homepage": "https://github.com/kmasa/bash-harness#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kmasa/bash-harness.git"
+  },
+  "files": [
+    "index.ts", "bash.ts", "chat-compact.ts", "history.ts", "protocol.ts",
+    "read.ts", "tool-budget.ts", "tui.ts",
+    "bin/", "capture.rb", "install-ruby.sh", "run-ruby",
+    "README.ja.md", "USAGE.md", "USAGE.ja.md", "docs/*.svg"
+  ],
   "os": ["linux"],
   "cpu": ["x64", "arm64"],
   "keywords": ["pi-package"],
