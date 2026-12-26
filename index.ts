@@ -12,7 +12,7 @@ import { panel, renderInput, renderTranscript, type Row } from './tui.ts';
 import { parse } from './protocol.ts';
 import { Blocks, jobSummary } from './history.ts';
 import { run, type Piece, type Job } from './bash.ts';
-import { hashRead, plainRead } from './hashread.ts';
+import { plainRead } from './read.ts';
 
 type Mode = 'temporary' | 'append' | 'trunc' | 'pin-only' | 'split';
 const editPrompt = (mode: Mode) => `Small tasks: aim for two calls. Be concise.
@@ -198,7 +198,7 @@ export function install(pi: ExtensionAPI, mode: Mode) {
   pi.registerTool<typeof parameters, { rows: Row[] }>({
     name: 'harness',
     label: 'Harness',
-    description: mode === 'append' ? 'Run #!bash and harness directives. Output: "$OUTPUT/<ID>".' : `Run one or more #!bash, ${mode === 'split' ? '#!exec, ' : ''}#!jobs, #!history, #!wait, #!read, #!readhash or #!image directives.`,
+    description: mode === 'append' ? 'Run #!bash and harness directives. Output: "$OUTPUT/<ID>".' : `Run one or more #!bash, ${mode === 'split' ? '#!exec, ' : ''}#!jobs, #!history, #!wait, #!read or #!image directives.`,
     parameters,
     constrainedSampling: { type: 'grammar', variants: { openai_regex: String.raw`#![\s\S]+` } },
     renderShell: 'self',
@@ -218,7 +218,7 @@ export function install(pi: ExtensionAPI, mode: Mode) {
     },
     async execute(_id, { input }, signal, update, ctx) {
       const blocks = parse(input, mode === 'split');
-      if (mode === 'append' && blocks.some(b => b.mode === 'readhash' || (b.read && !/^\[[0-9A-Za-z]{3,}\]$/.test(b.read.path))))
+      if (mode === 'append' && blocks.some(b => b.read && !/^\[[0-9A-Za-z]{3,}\]$/.test(b.read.path)))
         throw new Error('Use #!bash for files. #!read [ID] retrieves previous output only.');
       if (!blocks.length || blocks.some(b => b.mode === 'text' || b.mode === 'confirm')) throw new Error('Expected raw harness directives');
       const ids = await Promise.all(blocks.map(b => b.mode === 'bash' ? saved.save(b.lines) : undefined));
@@ -263,7 +263,7 @@ export function install(pi: ExtensionAPI, mode: Mode) {
       await Promise.all(blocks.map(async (b, i) => {
         if (!b.read) return;
         const { path, first, last } = b.read;
-        results[i] = [`${headers[i]}\n${await (b.mode === 'readhash' ? hashRead : plainRead)({ path: saved.resolve(path), first, last }, ctx.cwd, signal)}`];
+        results[i] = [`${headers[i]}\n${await plainRead({ path: saved.resolve(path), first, last }, ctx.cwd, signal)}`];
       }));
       const images = await Promise.all(blocks.map(async (b, i) => {
         if (!b.image) return [];

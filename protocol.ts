@@ -22,11 +22,11 @@ export function parse(raw: string, split = false) {
       blocks.push({ mode: 'image', lines: [], image: image[1] });
       continue;
     }
-    const read = !fence && /^#!(readhash|read) (.+?)(?: ([1-9]\d*)(?:-([1-9]\d*))?)?$/.exec(line);
+    const read = !fence && /^#!read (.+?)(?: ([1-9]\d*)(?:-([1-9]\d*))?)?$/.exec(line);
     if (read) {
-      const first = Number(read[3] ?? 1);
-      const last = read[3] ? Number(read[4] ?? first) : Infinity;
-      blocks.push({ mode: read[1], lines: [], read: { path: read[2], first, last } });
+      const first = Number(read[2] ?? 1);
+      const last = read[2] ? Number(read[3] ?? first) : Infinity;
+      blocks.push({ mode: 'read', lines: [], read: { path: read[1], first, last } });
       continue;
     }
     if (!fence && blocks.at(-1)?.mode === 'confirm' && line === '#!stop') {
