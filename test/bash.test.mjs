@@ -173,8 +173,8 @@ test('first Bash marker is optional, including before a parallel block', () => {
   assert.deepEqual(blocks.map(b => b.lines), [['cat <<EOF', '#!bash', 'EOF'], ['echo second']]);
 });
 test('heredoc content cannot start parallel blocks or other directives', async t => {
-  const body = ['#!bash', 'touch unexpected', '#!exec', '#!history', '#!read secret', '#!jobs', '#!wait [001]', '#!image file'];
-  const lines = ["cat > example <<'EOF'", ...body, 'EOF'];
+  const body = ['#!bash', 'touch unexpected', '#!exec', '#!history', '#!read secret', '#!jobs', '#!wait [001]'];
+  const lines = ["create example <<'EOF'", ...body, 'EOF'];
   const blocks = parse(['#!bash', ...lines, '#!bash', 'echo ok'].join('\n'), true);
   assert.deepEqual(blocks.map(b => b.lines), [lines, ['echo ok']]);
   const saved = await Blocks.create();
@@ -184,6 +184,21 @@ test('heredoc content cannot start parallel blocks or other directives', async t
   await assert.rejects(lstat(`${saved.dir}/unexpected`), { code: 'ENOENT' });
 });
 
+test('create numbers lines and cat can write files from file operands but not stdin', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const exec = lines => run(lines, saved.dir, saved);
+  const [p] = await exec(["create example <<'EOF'", 'one', '', 'three', 'EOF']);
+  assert.equal(await readFile(p.log, 'utf8'), 'create: example\n1:one\n2:\n3:three\n');
+  for (const op of ['>', '>>']) assert.match((await exec([`cat ${op} example <<EOF`, 'bad', 'EOF']))[0], /use create/i);
+  for (const cmd of ['echo bad | cat -n > example', 'cat example - > combined', 'cat < example > combined'])
+    assert.match((await exec([cmd]))[0], /use create/i);
+  const [concat] = await exec(['cat example example > combined']);
+  assert.equal(concat.exit, 0);
+  assert.equal(await readFile(`${saved.dir}/combined`, 'utf8'), 'one\n\nthree\n'.repeat(2));
+  const [read] = await exec(['cat example']);
+  assert.equal(await readFile(read.log, 'utf8'), 'one\n\nthree\n');
+});
 test('multiple heredocs, tab stripping, missing delimiters and non-heredoc shifts', () => {
   for (const lines of [
     ['cat <<A <<-"B"', '#!bash', 'A', '#!jobs', '\tB'],

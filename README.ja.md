@@ -1,10 +1,10 @@
 # bash-harness
 
-**ツールをひとつに、モデルとの往復を少なく。** [Pi](https://pi.dev/) の標準ツール `bash`・`edit`・`read` などを拡張版の `bash` に置き換える拡張。複数の操作を並列実行し、過去の出力も再利用。Freeform なら JSON 用のエスケープなしで Bash を直接記述。
+**ツールは2つ、モデルとの往復を少なく。** [Pi](https://pi.dev/) の標準コーディングツールを、コマンド実行・ファイル編集用の `bash` と画像確認用の `media` に置き換える拡張です。複数の操作を並列実行し、過去の出力も再利用。Freeform なら JSON 用のエスケープなしで Bash を直接記述。
 
-[![Terra のリファクタリング：標準 Pi は 160 秒・12 ターン、BH / JSON は 62 秒・2 ターン、BH / Freeform は 54 秒・2 ターン。](docs/terra.ja.svg)](#ベンチマーク)
+[![Terra のリファクタリング：標準 Pi は 90 秒・12 ターン、BH / JSON は 64 秒・4 ターン、BH / Freeform は 59 秒・3 ターン。](docs/terra.ja.svg)](#ベンチマーク)
 
-標準 Pi と BH は別の時間帯に計測。標準 Pi の API 過負荷エラー 2 件の再試行時間を含む。[全モデルの結果と合格数](#ベンチマーク)
+標準 Pi と bash-harness 0.5.0 の全 120 試行が合格しました。[モデル別の結果](#ベンチマーク)
 
 [English](README.md) · [使い方](USAGE.ja.md)
 
@@ -61,25 +61,24 @@ RB
 
 ### 課題 1：バグ修正
 
-![バグ修正の中央値。標準 Pi の 5〜6 ターンに対し、BH / JSON は 3〜4 ターン、BH / Freeform は 3 ターン。両方式とも全モデルで標準 Pi より短時間。](docs/openai-bugfix.ja.svg)
+![バグ修正の中央値。標準 Pi の 5〜6 ターンに対し、BH の両方式は 3〜4 ターン。どちらも全モデルで標準 Pi より短時間。](docs/openai-bugfix.ja.svg)
 
 ### 課題 2：リファクタリング
 
-![リファクタリングでは全 4 モデルで Freeform が標準 Pi より 36〜66% 短縮。8〜12 ターンから 2〜4 ターンに減少。](docs/openai-refactor.ja.svg)
+![リファクタリングでは全 4 モデルで Freeform が標準 Pi より 16〜37% 短縮。7〜12 ターンから 3〜6 ターンに減少。](docs/openai-refactor.ja.svg)
 
 <details>
 <summary>計測条件・課題別の合格数</summary>
 
 - [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) の2課題を各モデル・各構成で5回ずつ実行
 - 環境：Pi 1.10.0、OpenAI Responses、推論強度 medium
-- 計測日：2026-12-26。BH と標準 Pi は別の時間帯にそれぞれ最大 24 並列で実行
+- 計測日：2026-12-27。BH 0.5.0 と標準 Pi を同じバッチで最大 24 並列で実行
 - BH の比較条件：プロンプトと実行処理を揃え、入力形式のみ変更
 - 不合格の回も含め、指標ごとに中央値を算出
-- API 過負荷による再試行の待ち時間も所要時間に含める。エラー応答はターン数に含めない
-- 過負荷エラー：Terra のバグ修正（BH / Freeform）とリファクタリング（標準 Pi）で各 2 件
+- 再試行の待ち時間も所要時間に含める。エラー応答はターン数に含めない
+- Astra のバグ修正（標準 Pi）で OAuth 更新エラーによる再試行が 1 件
 - 推定コスト：Pi の記録値（実際の請求額とは異なる場合あり）
-- バグ修正の合格数：標準 Pi 19/20、BH / JSON 20/20、BH / Freeform 20/20
-- リファクタリングの合格数：標準 Pi 20/20、BH / JSON 18/20、BH / Freeform 19/20
+- 合格数：両課題とも標準 Pi、BH / JSON、BH / Freeform がそれぞれ 20/20
 
 </details>
 

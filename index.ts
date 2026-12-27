@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, rename } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { estimateTokens, createReadToolDefinition, detectSupportedImageMimeTypeFromFile } from '@earendil-works/pi-coding-agent';
-import type { ExtensionAPI, ExtensionContext, ExtensionToolContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { panel, renderInput, renderTranscript, type Row } from './tui.ts';
 import { parse } from './protocol.ts';
@@ -20,12 +20,12 @@ import { run, shellCommand, shellPath, type Piece, type Job } from './bash.ts';
 import { plainRead } from './read.ts';
 
 type Mode = 'temporary' | 'append' | 'trunc' | 'pin-only' | 'split';
-const editPrompt = (mode: Mode) => `Aim for two calls: search & read → write & verify & commit if all pass.
-Combine independent tasks in parallel: 3 reads → 3 writes & 3 tests, still two calls.
+const editPrompt = (mode: Mode) => `Combine bash calls: search & read → write & verify & commit if all pass. Run independent tasks in parallel.
+Don't guess. Test. Let failures guide the next step.
 Use $tmp/ instead of /tmp/ to avoid filename collisions. It’s shared across calls but unique to this session.
 1. Read known files directly in ONE command: bh view FILE1 FILE2 (line-numbered). No preliminary listing.
 2. Batch edits and relevant checks (lint, typecheck, test, diff).
- Use cat heredocs for new files/rewrites. For patches use edit (Ruby), not Python/sed/ed. Group all changes to each file in ONE edit invocation. Only delete and insert; one insert per block of text, ORIGINAL line numbers:
+ Use create FILE <<'EOF' for new files/rewrites (returns numbered lines). Never redirect cat from stdin to a file. For patches use edit (Ruby), not Python/sed/ed. Group all changes to each file in ONE edit invocation. Only delete and insert; one insert per block of text, ORIGINAL line numbers:
 edit FILE <<'RB'
 delete 8..12
 insert 8, %q{first line
@@ -36,7 +36,7 @@ insert 4, file("other.py", 10..30)       # lines 10 through 30
 # insert 4, file("other.py", 10)         # line 10 only
 # insert 4, file("#$tmp/part.py")        # whole file; Ruby's $tmp is predefined and points to the same directory as Bash's $tmp
 RB
-edit shows updated lines ±5${mode === 'pin-only' ? ' via #!read [ID]' : ''}.`;
+edit shows updated lines ±5${mode === 'pin-only' ? ' via #!read [ID]' : ''}. Check the output: did each change land on the intended lines?`;
 
 const backgroundPrompt = `End the last statement with & for background execution. #!wait [ID] waits; #!jobs lists jobs.
 Optional bash-harness guide: bh skill.`;
@@ -46,7 +46,6 @@ Run 001 to repeat block 001. Saved stdout+stderr for [002]: "$OUTPUT/002" (survi
 Tool purge keeps chat and the initial bash call. When useful, leave a brief progress note in chat with key findings or output IDs.
 ${backgroundPrompt}
 ${editPrompt(mode)}
-#!image path: Send an image after all blocks finish.
 ` : `Use the bash tool for shell commands and local file operations. Other extension tools may be used directly. Write Bash directly. The first #!bash is optional; use #!bash on its own line to start another parallel block. Put directives at column one with real newlines, no fences or prose. Answer normally outside the tool.
 ${mode === 'split' ? `#!bash: Execute commands and return their output. Use to inspect or obtain information.
 #!exec: Execute commands without returning their output. Use for tests, builds, installations, formatting and edits where exit status is normally sufficient.
@@ -54,7 +53,6 @@ Both report combined stdout/stderr line counts and support an optional timeout (
 Both` : '#!bash or #!bash 100sec'}: Bash script; never run \`find /\` (search from the filesystem root); comments start with #. One shell per block. Each command has a separate timeout (default 60sec). A normal nonzero status does not stop later commands. A foreground timeout backgrounds that statement and skips the rest. Output-limit stops abort the remaining commands. Use && for dependent commands. Within a block commands are sequential; separate blocks run in parallel in the same filesystem. Foreground results arrive in source order before your next turn. Do not assume execution order across blocks.
 Each Bash block is saved as an executable on this session's PATH. In a later Bash block, run 001 to repeat block 001 at the current pwd. The file contains the block's Bash source only. IDs are not restored on restart.
 ${backgroundPrompt}
-#!image path: Read an image file and send it to the model. Reads run after all Bash blocks complete.
 #!read path reads the whole file. Append N or N-M for selected lines (1-based, inclusive). Paths are literal, relative to the working directory or absolute. Use #!read 001 for the whole saved block, or #!read 001 1-3 for a range; ./001 denotes a working-directory file. Use #!read [00L] to read command [00L]’s output. Line selection works exactly as for files: #!read [00L] 3 reads line 3, and #!read [00L] 1-12 reads lines 1 through 12 (1-based, inclusive). All reads run after every bash block has finished, regardless of directive order. Reads may run in parallel.
 Use #!read for retained plain text.
 ${editPrompt(mode)}
@@ -222,6 +220,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
       if (sourceInfo.source === 'builtin' && (disabled === true || (Array.isArray(disabled) && disabled.includes(name)))) active.delete(name);
     }
     active.add('bash');
+    active.add('media');
     pi.setActiveTools([...active]);
   }
   pi.on('session_start', async (event, ctx) => {
@@ -299,6 +298,25 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
     }
     // Background updates are ordinary tool output, not pinned like the initial summary.
     event = { ...event, messages: event.messages.flatMap(m => expand(m, 'bh-jobs')) };
+    if (mode === 'append') {
+      const ranges = new Map<string, [number, number][]>();
+      for (const m of event.messages) {
+        if (m.role !== 'toolResult' || m.toolName !== 'bash' || m.isError) continue;
+        const bodies = (m.details as { bodies?: [number, number][] } | undefined)?.bodies;
+        if (bodies?.length) ranges.set(m.toolCallId, bodies);
+      }
+      event.messages = event.messages.map(m => {
+        if (m.role !== 'assistant') return m;
+        return { ...m, content: m.content.map(c => {
+          if (c.type !== 'toolCall' || c.name !== 'bash') return c;
+          const bodies = ranges.get(c.id);
+          let input = c.arguments.input;
+          if (!bodies || typeof input !== 'string') return c;
+          for (const [a, b] of bodies) input = input.slice(0, a) + '# … see numbered result\n' + input.slice(b);
+          return { ...c, arguments: { ...c.arguments, input } };
+        }) };
+      });
+    }
     transient = [];
     if (mode === 'append' && pi.getFlag('tool-budget') !== undefined) {
       if (event.messages.some(m => m.role === 'compactionSummary'))
@@ -361,11 +379,24 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
     const request = payload as { instructions?: string };
     return { ...request, instructions: [request.instructions, ...transient].filter(Boolean).join('\n') };
   });
+  const mediaParameters = Type.Object({ path: Type.String() }, { additionalProperties: false });
+  const media = {
+    name: 'media',
+    label: 'Media',
+    description: 'View a local image file.',
+    parameters: mediaParameters,
+    async execute(id, { path }, signal, _update, ctx) {
+      if (!await detectSupportedImageMimeTypeFromFile(resolve(ctx.cwd, path)))
+        throw new Error('unsupported image format');
+      return createReadToolDefinition(ctx.cwd).execute(id, { path }, signal, undefined, ctx);
+    },
+  } satisfies ToolDefinition<typeof mediaParameters>;
+  pi.registerTool(media);
   const parameters = Type.Object({ input: Type.String() }, { additionalProperties: false });
   const tool = {
     name: 'bash',
     label: 'Bash',
-    description: mode === 'append' ? 'Run Bash commands. Separate parallel blocks with #!bash. Output: "$OUTPUT/<ID>".' : `Run Bash commands or use #!bash, ${mode === 'split' ? '#!exec, ' : ''}#!jobs, #!history, #!wait, #!read or #!image directives.`,
+    description: mode === 'append' ? 'Run Bash commands. Separate parallel blocks with #!bash. Output: "$OUTPUT/<ID>".' : `Run Bash commands or use #!bash, ${mode === 'split' ? '#!exec, ' : ''}#!jobs, #!history, #!wait or #!read directives.`,
     parameters,
     constrainedSampling: { type: 'grammar', variants: { openai_regex: String.raw`[\s\S]+` } },
     renderShell: 'self',
@@ -390,7 +421,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
       if (!blocks.length || blocks.some(b => b.mode === 'text' || b.mode === 'confirm')) throw new Error('Expected raw harness directives');
       const ids = await Promise.all(blocks.map(b => b.mode === 'bash' ? saved.save(b.lines) : undefined));
       const headers = blocks.map((b, i) => b.mode === 'bash' ? `${b.marker} [${ids[i]}]` :
-        b.marker ?? `#!${b.mode} ${b.wait ?? b.image ?? b.read?.path}` + (b.read && b.read.last !== Infinity ?
+        b.marker ?? `#!${b.mode} ${b.wait ?? b.read?.path}` + (b.read && b.read.last !== Infinity ?
           ` ${b.read.first}${b.read.last !== b.read.first ? `-${b.read.last}` : ''}` : ''));
       const results: Piece[][] = blocks.map((b, i) => [headers[i] + '\n' + b.lines.join('\n')]);
       const logs = new Map<string, Promise<string>>();
@@ -443,21 +474,6 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
           : await plainRead({ path: saved.resolve(path), first, last }, ctx.cwd, signal);
         results[i] = [`${headers[i]}\n${text}`];
       }));
-      const images = await Promise.all(blocks.map(async (b, i) => {
-        if (!b.image) return [];
-        try {
-          if (!await detectSupportedImageMimeTypeFromFile(resolve(ctx.cwd, b.image))) {
-            results[i] = [`#!image ${b.image}\nimage error: unsupported image format`];
-            return [];
-          }
-          const result = await createReadToolDefinition(ctx.cwd).execute('image', { path: b.image }, signal, undefined, ctx as ExtensionToolContext);
-          results[i] = [`#!image ${b.image}\n${result.content.filter(c => c.type === 'text').map(c => c.text).join('\n')}`];
-          return result.content.filter(c => c.type === 'image');
-        } catch (error) {
-          results[i] = [`#!image ${b.image}\nimage error: ${error instanceof Error ? error.message : String(error)}`];
-          return [];
-        }
-      }));
       for (const [i, b] of blocks.entries()) {
         if (b.mode === 'jobs') show(i, [jobSummary(jobs) || '(no jobs)']);
         if (b.mode === 'history') show(i, [saved.history(b.pattern)]);
@@ -471,13 +487,15 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
       }
       const notices = jobSummary(jobs, true);
       if (notices) result.content[0].text += `\n\n[background]\n${notices}`;
-      return { ...result, content: [...result.content, ...images.flat()] };
+      return result;
 
       async function format(results: Piece[][]) {
         const bytes = results.filter((_, i) => !blocks[i].quiet).flat().reduce((sum, p) => sum + (typeof p === 'string' || (mode === 'pin-only' && !p.pin) ? 0 : p.size), 0);
         const omit = bytes > 400_000; // 4 bytes/token, 100k estimated tokens across this turn.
         const refs = new Set<string>();
         const rows: Row[] = [];
+        const bodies: [number, number][] = [];
+        let cursor = 0;
         let content = `#!${new Date().toISOString()} llm\n\n`;
         const bashOutput: [number, number, string, number][] = [];
         const pinned: number[] = [];
@@ -514,6 +532,14 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
               if (blocks[i].wait) output = newJobLines(jobs.get(p.log)!, output).join('\n');
               else output = collapseCarriageReturns(output);
             }
+            if (mode === 'append' && !p.exit && !p.limited && /^(create|edit): /.test(output) && !blocks[i].wait) {
+              const header = /^(?:bh )?(create|edit) [^<\n]+<<\s*['"]?(\w+)['"]?[ \t]*\n/.exec(p.source);
+              const pos = input.indexOf(p.source, cursor);
+              if (header && pos >= 0 && p.source.endsWith('\n' + header[2])) {
+                bodies.unshift([pos + header[0].length, pos + p.source.length - header[2].length]);
+                cursor = pos + p.source.length;
+              }
+            }
             const lines = mode === 'append' || mode === 'pin-only' || mode === 'split' ? ` lines=${p.lines}` : '';
             if (quiet) hiddenChars += output.length;
             else if (!omit) content += output;
@@ -526,7 +552,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults) {
           }
         }
         if (refs.size) outputRefs.set(_id, [...refs].join(' '));
-        return { content: [{ type: 'text' as const, text: content }], details: { bashOutput, pinned, hiddenChars, rows } };
+        return { content: [{ type: 'text' as const, text: content }], details: { bashOutput, pinned, hiddenChars, rows, bodies } };
       }
     },
   } satisfies ToolDefinition<typeof parameters, { rows: Row[] }>;

@@ -48,6 +48,7 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
     const bytes = Buffer.from(source);
     let spans: { start: number; end: number }[];
     let background: number | undefined;
+    let catWrite = false;
     try {
       const { stmts } = await parseShell(source);
       const last = stmts.at(-1);
@@ -56,6 +57,13 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
         let end = stmt.end;
         // Pipeline and empty-heredoc statement ends can precede the delimiter.
         walk(stmt, n => {
+          if (n.type === 'Stmt' && n.cmd?.type === 'CallExpr') {
+            const [cmd, ...args] = n.cmd.args.map(a => bytes.toString('utf8', a.start, a.end));
+            if (cmd === 'cat' && (args.includes('-') || !args.some(a => !a.startsWith('-'))) && n.redirs.some(r =>
+              [RedirOperator.RdrOut, RedirOperator.AppOut, RedirOperator.ClbOut, RedirOperator.RdrAll, RedirOperator.AppAll].some(op => op === r.op)
+              && (!r.n || bytes.toString('utf8', r.n.start, r.n.end) === '1')
+              && r.word && !bytes.toString('utf8', r.word.start, r.word.end).startsWith('/dev/'))) catWrite = true;
+          }
           if (n.type === 'Redirect' && (n.op === RedirOperator.Hdoc || n.op === RedirOperator.DashHdoc)) {
             end = Math.max(end, bytes.indexOf(10, n.closePos.offset));
           }
@@ -68,6 +76,7 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
       background = undefined;
       spans = [{ start: 0, end: bytes.length - 1 }];
     }
+    if (catWrite) return ["Block not run: cat cannot write stdin to a file. Use create FILE <<'EOF' for new files/rewrites or edit for patches.\n"];
     // A same-line semicolon list reports its final status (e.g. false; pwd).
     spans = spans.reduce<typeof spans>((out, span) => {
       const prev = out.at(-1);

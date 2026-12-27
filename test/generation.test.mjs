@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { install } from '../index.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('media is a standalone tool returning PNG content, not text files', async t => {
+  const tools = {};
+  install({ on() {}, registerTool(def) { tools[def.name] = def; }, registerMessageRenderer() {} }, 'append');
+  const cwd = mkdtempSync(join(tmpdir(), 'bh-image-'));
+  t.after(() => rmSync(cwd, { recursive: true }));
+  const view = path => tools.media.execute('call', { path }, undefined, undefined, { cwd });
+  writeFileSync(join(cwd, 'a b.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  const { content } = await view('a b.png');
+  assert.ok(content.some(c => c.type === 'image' && c.mimeType === 'image/png' && c.data));
+  writeFileSync(join(cwd, 'text'), 'hello');
+  await assert.rejects(view('text'), /unsupported image format/);
+});
 
 function stream(t) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
@@ -15,6 +31,40 @@ function stream(t) {
   return { emit, count: () => ctx.abort.mock.callCount() };
 }
 
+test('only successful create and edit bodies are hidden from model history', async t => {
+  const hooks = {};
+  let tool;
+  install({
+    on(key, fn) { hooks[key] = fn; },
+    registerTool(def) { tool = def; }, registerMessageRenderer() {},
+    getActiveTools: () => [], getAllTools: () => [], setActiveTools() {}, getFlag: () => undefined,
+  }, 'append');
+  await hooks.session_start();
+  t.after(() => hooks.session_shutdown());
+  const input = `create "$tmp/sample" <<'EOF'
+original
+EOF
+edit "$tmp/sample" <<'RB'
+delete 1
+insert 1, "replacement"
+RB
+edit "$tmp/missing" <<'RB'
+delete 9
+RB
+echo done`;
+  const ctx = { cwd: process.cwd() };
+  const result = await tool.execute('call', { input }, undefined, undefined, ctx);
+  const messages = [
+    { role: 'assistant', content: [{ type: 'toolCall', name: 'bash', id: 'call', arguments: { input } }] },
+    { role: 'toolResult', toolName: 'bash', toolCallId: 'call', ...result },
+  ];
+  const { messages: sent } = await hooks.context({ messages }, ctx);
+  const sentInput = sent[0].content[0].arguments.input;
+  assert.doesNotMatch(sentInput, /original|replacement/);
+  assert.match(sentInput, /delete 9\nRB\necho done$/);
+  assert.match(sent[1].content[0].text, /1:original[\s\S]+1:replacement/);
+  assert.equal(messages[0].content[0].arguments.input, input);
+});
 test('progress frames collapse in foreground and background results, not saved logs', async t => {
   const hooks = {};
   let tool;

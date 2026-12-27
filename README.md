@@ -1,10 +1,10 @@
 # bash-harness
 
-**One tool. Fewer turns.** Replace [Pi](https://pi.dev/)'s built-in `bash`, `edit`, and `read` tools with one enhanced `bash` tool. Run commands in parallel, reuse saved output, and write Bash without JSON escaping in Freeform mode.
+**2 tools. Fewer turns.** Replace [Pi](https://pi.dev/)'s built-in coding tools with `bash` for commands and file edits and `media` for viewing local images. Run commands in parallel, reuse saved output, and write Bash without JSON escaping in Freeform mode.
 
-[![Terra refactoring: stock Pi took 160 seconds and 12 turns, BH / JSON 62 seconds and 2 turns, and BH / Freeform 54 seconds and 2 turns.](docs/terra.svg)](#benchmarks)
+[![Terra refactoring: stock Pi took 90 seconds and 12 turns, BH / JSON 64 seconds and 4 turns, and BH / Freeform 59 seconds and 3 turns.](docs/terra.svg)](#benchmarks)
 
-Stock Pi and BH ran in separate batches. Times include retries after two stock Pi API overload errors. [All models and pass counts](#benchmarks)
+All 120 runs passed with stock Pi and bash-harness 0.5.0. [Results by model](#benchmarks)
 
 [日本語](README.ja.md) · [Usage guide](USAGE.md)
 
@@ -60,25 +60,24 @@ RB
 
 ### Task 1: Bug fix
 
-![Median turns dropped from 5–6 with stock Pi to 3–4 with BH / JSON and 3 with BH / Freeform. Both modes were faster than stock Pi on all four models.](docs/openai-bugfix.svg)
+![Bug fix: median turns fell from 5–6 with stock Pi to 3–4 in both BH modes. Both modes were faster than stock Pi on all four models.](docs/openai-bugfix.svg)
 
 ### Task 2: Refactoring
 
-![Freeform took 36–66% less time than stock Pi across four OpenAI models, with 2–4 turns instead of 8–12.](docs/openai-refactor.svg)
+![Refactoring: Freeform took 16–37% less time than stock Pi across four OpenAI models, with 3–6 turns instead of 7–12.](docs/openai-refactor.svg)
 
 <details>
 <summary>Benchmark setup and pass counts</summary>
 
 - Two [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) tasks, five runs per model, setup, and task.
 - Pi 1.10.0, OpenAI Responses, medium reasoning effort.
-- Stock Pi and BH ran in separate batches on December 26, 2026, with up to 24 concurrent runs each.
+- Stock Pi and BH 0.5.0 ran in one batch on December 27, 2026, with up to 24 concurrent runs.
 - Both BH modes used the same prompt and execution logic. Only the input format differed.
 - Medians were calculated separately for each metric, including failed runs.
 - Elapsed time includes retries. API errors do not count as turns.
-- Terra encountered two overload errors on the bug fix with BH / Freeform and two on refactoring with stock Pi.
+- One stock Pi bug fix run on Astra retried after an OAuth refresh error.
 - Costs are Pi estimates, not billed amounts.
-- Bug fix passes: stock Pi 19/20, BH / JSON 20/20, BH / Freeform 20/20.
-- Refactoring passes: stock Pi 20/20, BH / JSON 18/20, BH / Freeform 19/20.
+- Both tasks: stock Pi, BH / JSON and BH / Freeform each passed 20/20 runs per task.
 
 </details>
 

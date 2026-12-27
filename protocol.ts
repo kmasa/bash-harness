@@ -15,7 +15,7 @@ function isIncompleteShell(lines: string[]) {
 }
 
 export function parse(raw: string, split = false) {
-  const blocks: { mode: string; pattern?: string; wait?: string; quiet?: boolean; marker?: string; lines: string[]; seconds?: number; image?: string; read?: { path: string; first: number; last: number } }[] = [];
+  const blocks: { mode: string; pattern?: string; wait?: string; quiet?: boolean; marker?: string; lines: string[]; seconds?: number; read?: { path: string; first: number; last: number } }[] = [];
   let fence = '';
   for (const line of raw.split(/\r?\n/)) {
     const previous = blocks.at(-1);
@@ -38,11 +38,6 @@ export function parse(raw: string, split = false) {
       blocks.push({ mode: 'wait', lines: [], wait: wait[1] });
       continue;
     }
-    const image = !fence && /^#!image (.+)$/.exec(line);
-    if (image) {
-      blocks.push({ mode: 'image', lines: [], image: image[1] });
-      continue;
-    }
     const read = !fence && /^#!read (.+?)(?: ([1-9]\d*)(?:-([1-9]\d*))?)?$/.exec(line);
     if (read) {
       const first = Number(read[2] ?? 1);
@@ -63,7 +58,7 @@ export function parse(raw: string, split = false) {
       blocks.push({ mode: 'confirm', marker: line, lines: [] });
       continue;
     }
-    if (blocks.at(-1)?.read || blocks.at(-1)?.image) {
+    if (blocks.at(-1)?.read) {
       if (!m) continue;
       blocks.push({ mode: 'text', lines: [] });
     }

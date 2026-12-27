@@ -4,15 +4,15 @@ here = ENV.fetch('RIA_PWD', Dir.pwd)
 
 cmd 'skill' do # Show the bash-harness usage guide
   puts <<~'GUIDE'
-    Aim for two calls: search & read → write & verify & commit if all pass.
-    Combine independent tasks in parallel: 3 reads → 3 writes & 3 tests, still two calls.
+    Combine bash calls: search & read → write & verify & commit if all pass. Run independent tasks in parallel.
+    Don't guess. Test. Let failures guide the next step.
     1. Read known files directly in ONE command: bh view FILE1 FILE2 (line-numbered). No preliminary listing.
     2. Batch edits and relevant checks (lint, typecheck, test, diff).
 
     Reading: bh view FILE:1-30 FILE:4- FILE FILE:-40 (last 40), or FILE 10-20 35+5 -10. bh summary [DIR|FILE|NAME...] (directory or ambiguous name: file map; unique file: full below 10kB, otherwise definitions). Prefer bh search [-40] PATTERN [PATH...] over rg | head.
     For tests/builds/benchmarks prefer bh check COMMAND... over COMMAND 2>&1 | tail or COMMAND | tee. It saves the full log, preserves exit status and prints the last 15 lines plus, on failure, the first 5 error/fail/panic matches with context.
     Use bh gcheck for git status --short, diff --stat and diff --check. For other output pipe to bh clipout [LINES] [WIDTH] (negative lines = tail).
-    Use cat heredocs for new files/rewrites. For patches use bh edit (Ruby), not Python/sed/ed. Prefer delete + insert, one insert per block of text, ORIGINAL 1-based line numbers.
+    Use create FILE <<'EOF' for new files/rewrites. For patches use bh edit (Ruby), not Python/sed/ed. Prefer delete + insert, one insert per block of text, ORIGINAL 1-based line numbers.
     sub LINE, 'old', 'new' requires 3 arguments. Only for one word to one word (no whitespace); first match per line. LINE is a source line number or array of line numbers, not a count. Use delete + insert for everything else. Use %q{} for balanced text or a quoted heredoc for unmatched braces:
     bh edit FILE <<'RB'
     delete 8..12
@@ -23,7 +23,7 @@ cmd 'skill' do # Show the bash-harness usage guide
     insert 3, %q{first line
     second line}
     RB
-    bh edit shows updated lines ±5. Use bh edit -q FILE for silent success or bh edit -n N FILE for ±N context lines (0: changed lines only).
+    bh edit shows updated lines ±5. Check the output: did each change land on the intended lines? Use bh edit -q FILE for silent success or bh edit -n N FILE for ±N context lines (0: changed lines only).
 
     End the last statement with & to return with a PID instead of waiting. For long checks run bh check COMMAND... & then use #!wait [002] with the returned statement ID instead of polling "$OUTPUT/002" (live or saved stdout+stderr).
     Detached completions appear once on a subsequent harness result. #!jobs lists running and finished background jobs. #!history [substring] shows the last 40 matching completed commands (first line, case-sensitive); session index: "$OUTPUT/index.jsonl". Use #!read [ID] for output.

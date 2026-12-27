@@ -26,7 +26,7 @@ two
 - **Statement `[003]`**: `#!read [003] 2` returns `two` without executing anything. Omit the line number for all lines or use `1-2` for an inclusive range. `#!read` accepts output IDs, not filenames.
 - Bash can read combined stdout and stderr from `"$OUTPUT/003"`. `"$OUTPUT/index.jsonl"` indexes completed statements. `#!history` lists the last 40 matches; `#!history git` filters by case-sensitive substring of the first command line.
 - `$SCRATCH` is shared across blocks. Copy anything you want to keep into your workspace. Saved scripts, logs and scratch files are temporary and are not restored when resuming Pi.
-- `#!image path/to/plot.png` sends an image after the Bash blocks finish. This requires a model with image input.
+- Use the standalone `media` tool with a `path` to view an image. Requires a model with image input.
 
 ## Background jobs and limits
 
