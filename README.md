@@ -2,7 +2,7 @@
 
 **2 tools. Fewer turns.** Replace [Pi](https://pi.dev/)'s built-in coding tools with `bash` for commands and file edits and `media` for viewing local images. Run commands in parallel, reuse saved output, and write Bash without JSON escaping in Freeform mode.
 
-[![Terra refactoring: stock Pi took 90 seconds and 12 turns, BH / JSON 64 seconds and 4 turns, and BH / Freeform 59 seconds and 3 turns.](docs/terra.svg)](#benchmarks)
+[![Terra refactoring, median turns: stock Pi 12, BH / JSON 4, BH / Freeform 3.](docs/terra.svg)](#benchmarks)
 
 All 120 runs passed with stock Pi and bash-harness 0.5.0. [Results by model](#benchmarks)
 

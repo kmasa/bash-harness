@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="270" viewBox="0 0 960 270" role="img" aria-labelledby="title desc">
 <title id="title">gpt-6.1-terra · Task 2: Refactoring</title>
-<desc id="desc">Medians of five runs. From stock Pi to BH / Freeform: 90 to 59 seconds, 12 to 3 turns.</desc>
+<desc id="desc">Median turns over five runs: stock Pi 12, BH / JSON 4, BH / Freeform 3.</desc>
 <rect width="960" height="270" rx="18" fill="#101c2b"/>
 <g font-family="Arial, 'Hiragino Sans', 'Yu Gothic', sans-serif" fill="#f0f6fc">
   <text x="28" y="36" font-size="20" font-weight="bold">gpt-6.1-terra <tspan fill="#b0bed0"> / Task 2: Refactoring</tspan></text>
   <text x="930" y="36" text-anchor="end" font-size="18" fill="#b0bed0">Median of 5 runs</text>
   <g font-size="38" font-weight="bold">
-    <text x="28" y="89">90s <tspan fill="#5eead4">→ 59s</tspan></text>
-    <text x="385" y="89">12 <tspan fill="#5eead4">→ 3 turns</tspan></text>
+    <text x="28" y="89">12 <tspan fill="#5eead4">→ 3 turns</tspan></text>
+    <text x="385" y="89">90s <tspan fill="#5eead4">→ 59s</tspan></text>
     <text x="930" y="89" text-anchor="end" fill="#5eead4">−14% cost</text>
   </g>
   <path d="M28 114H932" stroke="#344559"/>
@@ -15,22 +15,22 @@
     <g fill="#b0bed0">
 <text x="28" y="153">stock-pi</text>
 <rect x="195" y="137" width="320" height="16" rx="4"/>
-<text x="600" y="153" text-anchor="end">90s</text>
-<text x="755" y="153" text-anchor="end">12 turns</text>
+<text x="640" y="153" text-anchor="end">12 turns</text>
+<text x="755" y="153" text-anchor="end">90s</text>
 <text x="930" y="153" text-anchor="end">$0.027259</text>
 </g>
     <g fill="#83bafa">
 <text x="28" y="196">BH / JSON</text>
-<rect x="195" y="180" width="228" height="16" rx="4"/>
-<text x="600" y="196" text-anchor="end">64s</text>
-<text x="755" y="196" text-anchor="end">4 turns</text>
+<rect x="195" y="180" width="106.67" height="16" rx="4"/>
+<text x="640" y="196" text-anchor="end">4 turns</text>
+<text x="755" y="196" text-anchor="end">64s</text>
 <text x="930" y="196" text-anchor="end">$0.026579</text>
 </g>
     <g fill="#5eead4">
 <text x="28" y="239">BH / Freeform</text>
-<rect x="195" y="223" width="210" height="16" rx="4"/>
-<text x="600" y="239" text-anchor="end">59s</text>
-<text x="755" y="239" text-anchor="end">3 turns</text>
+<rect x="195" y="223" width="80" height="16" rx="4"/>
+<text x="640" y="239" text-anchor="end">3 turns</text>
+<text x="755" y="239" text-anchor="end">59s</text>
 <text x="930" y="239" text-anchor="end">$0.023360</text>
 </g>
 </g></g></svg>
