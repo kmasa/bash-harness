@@ -20,12 +20,12 @@ import { run, shellCommand, shellPath, type Piece, type Job } from './bash.ts';
 import { plainRead } from './read.ts';
 
 type Mode = 'temporary' | 'append' | 'trunc' | 'pin-only' | 'split';
-const editPrompt = `Combine bash calls: search & read → write & verify & commit if all pass. Run independent tasks in parallel.
+const editPrompt = `Combine bash calls: search & read → write & verify & commit if all pass. Combine all edits to each file in ONE aaed heredoc using ORIGINAL line numbers. Separate aaed runs can shift line numbers. Run independent tasks in parallel.
 Don't guess. Test. Let failures guide the next step.
 Use $tmp/ instead of /tmp/ to avoid filename collisions. It’s shared across calls but unique to this session.
 1. Read known files directly in ONE command: bh view FILE1 FILE2 (line-numbered). No preliminary listing.
 2. Batch edits and relevant checks (lint, typecheck, test, diff).
- For patches use sed -i or ed, not Python.`;
+Use only aaed for patches, not Python/sed/ed.`;
 
 const backgroundPrompt = `End the last statement with & for background execution. #!wait [ID] waits; #!jobs lists jobs.
 Optional bash-harness guide: bh skill.`;
@@ -70,6 +70,12 @@ const defaults: Settings = {
 };
 const afkDone = 'AFK_TASK_DONE';
 const toolLimit = (pi: ExtensionAPI) => Number(String(pi.getFlag('tool-budget')).replace(/k$/i, '000'));
+function showConversation(ctx: ExtensionContext, { user, counts }: ReturnType<typeof toolBudget>) {
+  const color = user > 20000 ? 'error' : user > 10000 ? 'warning' : undefined;
+  const [u, a] = counts.split(' ');
+  ctx.ui.setStatus('conversation-budget', color && ctx.ui.theme ? `${ctx.ui.theme.fg(color, u)} ${a}` : counts);
+}
+
 function showTools(ctx: ExtensionContext, { tokens, remaining, left, eta }: ReturnType<typeof toolBudget>) {
   const color = remaining === 1 ? 'error' : remaining || left <= 5000 ? 'warning' : undefined;
   const label = color && ctx.ui.theme ? ctx.ui.theme.fg(color, eta) : eta;
@@ -103,9 +109,9 @@ export default function (pi: ExtensionAPI) {
         pi.sendMessage({ customType: 'tool-purge', content: '', display: false });
         if (settings.showTokenCounts) {
           const { messages } = ctx.sessionManager.buildSessionProjection();
-          const budget = toolBudget([...messages, { role: 'custom', customType: 'tool-purge', content: '', display: false, timestamp: Date.now() }],
+          const budget = toolBudget([...projectUsers(messages, ctx), { role: 'custom', customType: 'tool-purge', content: '', display: false, timestamp: Date.now() }],
             settings.toolCutoff ? toolLimit(pi) : Infinity, estimateTokens, new Map(), ctx.model, () => ctx.sessionManager.getBranch());
-          ctx.ui.setStatus('conversation-budget', budget.counts);
+          showConversation(ctx, budget);
           showTools(ctx, budget);
         }
         return;
@@ -215,9 +221,50 @@ export default function (pi: ExtensionAPI) {
   }, { messageTypes: ['assistant'] });
 }
 
+function bashPair(model: NonNullable<ExtensionContext['model']>, timestamp: number, id: string, input: string, text: string): AgentMessage[] {
+  return [{
+    role: 'assistant', timestamp, api: model.api, provider: model.provider, model: model.id,
+    content: [{ type: 'toolCall', id, name: 'bash', arguments: { input } }],
+    stopReason: 'toolUse', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  }, {
+    role: 'toolResult', timestamp, toolCallId: id, toolName: 'bash',
+    content: [{ type: 'text', text }], isError: false,
+  }];
+}
+
+function projectUsers(messages: AgentMessage[], ctx: ExtensionContext): AgentMessage[] {
+  const model = ctx.model;
+  if (!model) return messages;
+  let branch: ReturnType<typeof ctx.sessionManager.getBranch> | undefined;
+  const body = (m: Extract<AgentMessage, { role: 'user' }>) => typeof m.content === 'string'
+    ? m.content : m.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
+  return messages.flatMap((m): AgentMessage[] => {
+    if (m.role !== 'user') return [m];
+    const text = body(m);
+    const lines = text.split('\n');
+    if (lines.length <= 200 && text.length <= 16000) return [m];
+    branch ??= ctx.sessionManager.getBranch();
+    const entry = branch.find(e => e.type === 'message' && e.message.role === 'user' &&
+      e.message.timestamp === m.timestamp && body(e.message) === text);
+    if (!entry) return [m];
+    const input = `#!read [chat:${entry.id}]`;
+    const head = lines.slice(0, 100).join('\n').slice(0, 7900);
+    const tail = lines.slice(-100).join('\n').slice(-7900);
+    const preview = `${head}\n… [User input shortened by BH. Full request auto-read as tool output; reread after purge: ${input}]\n${tail}`;
+    const content = typeof m.content === 'string' ? preview : [
+      { type: 'text' as const, text: preview }, ...m.content.filter(b => b.type !== 'text'),
+    ];
+    const user = { ...m, content };
+    // Compaction restores chat, not the discarded tool history.
+    if (branch.findLastIndex(e => e.type === 'compaction') > branch.indexOf(entry)) return [user];
+    return [user, ...bashPair(model, m.timestamp, `bh_read_${entry.id}`, input, text)];
+  });
+}
+
 export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashMarker = () => '') {
   const agentBin = resolve(getAgentDir(), 'bin');
-  const generations = new Map<number, { recent: string; idle: NodeJS.Timeout; check: NodeJS.Timeout; onIdle: () => void }>();
+  const generations = new Map<number, { recent: string; idle?: NodeJS.Timeout; check: NodeJS.Timeout; onIdle: () => void }>();
   function stopGenerationWatch(index: number) {
     const watch = generations.get(index);
     if (!watch) return;
@@ -229,32 +276,39 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
     for (const index of generations.keys()) stopGenerationWatch(index);
   }
   pi.on('message_update', ({ assistantMessageEvent: event }, ctx) => {
-    if (event.type === 'toolcall_start') {
-      const call = event.partial.content[event.contentIndex];
-      if (call?.type !== 'toolCall' || call.name !== 'bash') return;
+    if (event.type === 'toolcall_start' || event.type === 'text_start') {
+      const isTool = event.type === 'toolcall_start';
+      if (isTool) {
+        const call = event.partial.content[event.contentIndex];
+        if (call?.type !== 'toolCall' || call.name !== 'bash') return;
+      }
       const abort = (reason: string) => {
         clearGenerationTimers();
         ctx.abort();
-        ctx.ui.notify(`Harness tool call aborted: ${reason}`, 'error');
+        ctx.ui.notify(`Harness ${isTool ? 'tool call' : 'response'} aborted: ${reason}`, 'error');
       };
       const onIdle = () => abort('no argument data for 10s');
       const watch = {
         recent: '',
-        onIdle, idle: setTimeout(onIdle, 10_000),
+        onIdle, idle: isTool ? setTimeout(onIdle, 10_000) : undefined,
         check: setInterval(() => {
-          if (watch.recent.length < 2048) return;
-          const bytes = Buffer.from(watch.recent);
-          if (deflateRawSync(bytes).length < bytes.length * 0.1) abort('repetitive arguments');
+          for (const size of [1024, 2048, 4096, 8192]) {
+            if (watch.recent.length < size) break;
+            const bytes = Buffer.from(watch.recent.slice(-size));
+            if (deflateRawSync(bytes).length < bytes.length * 0.1) return abort(isTool ? 'repetitive arguments' : 'repetitive text');
+          }
         }, 1_000),
       };
       generations.set(event.contentIndex, watch);
-    } else if (event.type === 'toolcall_delta' && event.delta) {
+    } else if ((event.type === 'toolcall_delta' || event.type === 'text_delta') && event.delta) {
       const watch = generations.get(event.contentIndex);
       if (!watch) return;
-      clearTimeout(watch.idle);
-      watch.idle = setTimeout(watch.onIdle, 10_000);
-      watch.recent = (watch.recent + event.delta).slice(-2048);
-    } else if (event.type === 'toolcall_end') {
+      if (watch.idle) {
+        clearTimeout(watch.idle);
+        watch.idle = setTimeout(watch.onIdle, 10_000);
+      }
+      watch.recent = (watch.recent + event.delta).slice(-8192);
+    } else if (event.type === 'toolcall_end' || event.type === 'text_end') {
       stopGenerationWatch(event.contentIndex);
     }
   });
@@ -326,7 +380,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
     }
     const names = [...new Set(event.prompt.match(/(?:[\w.-]+\/)*[\w.-]+\.(?:rb|py|c|h|cc|cpp|cxx|hpp|hh|hxx|cs|[cm]?[tj]s|[tj]sx)\b/gi))];
     const words = [...new Set(event.prompt.toLowerCase().match(/[a-z_]\w*/g))].join(' ').slice(0, 20000);
-    const input = ['#!bash', 'bh', 'bh search --help', ...(names.length ? [`bh summary ${names.join(' ')}`] : []), 'bh summary'].join('\n');
+    const input = ['#!bash', 'bh', 'bh search --help', 'aaed --help', ...(names.length ? [`bh summary ${names.join(' ')}`] : []), 'bh summary'].join('\n');
     const result = await tool.execute('bh_initial', { input }, undefined, undefined, ctx, words);
     const text = result.content.find(c => c.type === 'text')!.text;
     if (names.length && text.length <= 20000) {
@@ -376,15 +430,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
     const input = type === 'bh-jobs' ? '#!jobs' : (m.details as Initial | undefined)?.input;
     if (!input) return [m];
     const id = type === 'bh-jobs' ? `bh_jobs_${m.timestamp}` : 'bh_initial';
-    return [{
-      role: 'assistant', timestamp: m.timestamp, api: model.api, provider: model.provider, model: model.id,
-      content: [{ type: 'toolCall', id, name: 'bash', arguments: { input } }],
-      stopReason: 'toolUse', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-    }, {
-      role: 'toolResult', timestamp: m.timestamp, toolCallId: id, toolName: 'bash',
-      content: [{ type: 'text', text: m.content }], isError: false,
-    }];
+    return bashPair(model, m.timestamp, id, input, m.content);
   }
 
   function prepare(messages: AgentMessage[], ctx: ExtensionContext) {
@@ -393,6 +439,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
     if (mode === 'append') {
       if (messages.some(m => m.role === 'compactionSummary'))
         messages = restoreChat(ctx.sessionManager.getBranch(), messages);
+      messages = projectUsers(messages, ctx);
     }
     return messages;
   }
@@ -404,7 +451,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
       const budget = toolBudget(event.messages, limit, estimateTokens, outputRefs, ctx.model, () => ctx.sessionManager.getBranch());
       const conversation = budget.user + budget.assistant;
       if (settings.showTokenCounts) {
-        ctx.ui.setStatus('conversation-budget', budget.counts);
+        showConversation(ctx, budget);
         showTools(ctx, budget);
       }
       if (conversation >= chatLimit && !conversationWarned) {

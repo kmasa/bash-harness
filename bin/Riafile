@@ -29,7 +29,7 @@ cmd 'skill' do # Show the bash-harness usage guide
     bh sym [ts|js] [-g] [-l] [-d N] 'name|other' [PATH...] shows declarations; -g finds enclosing functions, -l lists only, -d follows local dependencies.
     For tests/builds/benchmarks prefer bh check COMMAND... over COMMAND 2>&1 | tail or COMMAND | tee. It saves the full log, preserves exit status and prints the last 15 lines plus, on failure, the first 5 error/fail/panic matches with context.
     Use bh gcheck for git status --short, diff --stat and diff --check. For other output pipe to bh clipout [LINES] [WIDTH] (negative lines = tail).
-    For patches use sed -i or ed, not Python.
+    Use only aaed for patches. See aaed --help.
 
     End the last statement with & to return with a PID instead of waiting. For long checks run bh check COMMAND... & then use #!wait [002] with the returned statement ID instead of polling "$OUTPUT/002" (live or saved stdout+stderr).
     Detached completions appear once on a subsequent harness result. #!jobs lists running and finished background jobs. #!history [substring] shows the last 40 matching completed commands (first line, case-sensitive); session index: "$OUTPUT/index.jsonl". Use #!read [ID] for output.
@@ -224,25 +224,6 @@ cmd 'view', opt: '<locations:file:any:linerange...>' do |locations| # Show numbe
     end
     exit 1 if failed
   end
-end
-
-cmd 'edit', opt: '[-q] [-n|--context <N:0..=5>] <FILE:file>' do |file, q, n| # Edit an existing file with Ruby commands on stdin
-  # -q: Stay silent on success; show errors.
-  # -n: Context lines around edits. Use 0 for changed lines only.
-  # FILE: Relative or absolute path. Cannot create files.
-  #
-  # Use original 1-based line numbers on stdin:
-  #   delete 3..5             Delete lines 3 through 5, or use delete 3 for one line.
-  #   insert 3, 'text'        Insert before line 3. Use a heredoc for multiple lines.
-  #   replace 3, 'text'       Replace line 3 with one line.
-  #   sub [3, 5], 'old', 'new'  Replace the first match per line. Use one line number or an array, and single words only.
-  #
-  # Replace lines 3 through 5 with one line and show only changed lines:
-  #   bh edit -n 0 sample.txt <<'RB'
-  #   delete 3..5
-  #   insert 3, 'new text'
-  #   RB
-  exec File.join(base, 'edit'), *('-q' if q), '-n', n.to_s, '--', file, chdir: here
 end
 
 clip = lambda do |io, count, width|

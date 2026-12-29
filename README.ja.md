@@ -4,7 +4,7 @@
 
 [![Terra のリファクタリングのターン数（中央値）：標準 Pi は12、BH / JSON は3、BH / Freeform は2。](docs/terra.ja.svg)](#ベンチマーク)
 
-標準 Pi と bash-harness 0.5.5 の全 120 試行が合格しました。[モデル別の結果](#ベンチマーク)
+標準 Pi と bash-harness の全 120 試行中 119 件が合格しました。[モデル別の結果](#ベンチマーク)
 
 [English](README.md) · [使い方](USAGE.ja.md) · [AFK レビューと DeepSWE](#afk離席モード)
 
@@ -32,25 +32,26 @@ pi install npm:bash-harness
 - OpenAI Responses のカスタムツールを使い、改行や引用符を JSON 用にエスケープする処理をなくす
 - JSON 版との違いは入力形式のみ。まとめて実行する仕組みや出力の保存は共通
 
-**実例：Bash の中で Ruby の `edit` を使い、Python のテストを追加**
+**実例：Bash の中で [`aaed`](aaed/README.md) を使い、Python のテストを追加**
 
-バグ修正の計測で両形式のモデルが生成したコードから、共通部分を抜き出して短縮。
+同じ編集を 2 種類の入力形式で比較します。
 
 JSON — 改行は `\n`、Python の引用符は `\"`
 
 ```json
-{"input":"#!bash\nedit tests/test_durations.py <<'RB'\ninsert 30, %q{    def test_signed_durations(self) -> None:\n        self.assertEqual(parse_duration(\"-0h30m\"), timedelta(minutes=-30))\n        self.assertEqual(parse_duration(\"-0s\"), timedelta(0))}\nRB"}
+{"input":"#!bash\naaed tests/test_durations.py <<'EOF'\n@@30i\n    def test_signed_durations(self) -> None:\n        self.assertEqual(parse_duration(\"-0h30m\"), timedelta(minutes=-30))\n        self.assertEqual(parse_duration(\"-0s\"), timedelta(0))\nEOF"}
 ```
 
 Freeform — 改行も引用符もそのまま
 
 ```bash
 #!bash
-edit tests/test_durations.py <<'RB'
-insert 30, %q{    def test_signed_durations(self) -> None:
+aaed tests/test_durations.py <<'EOF'
+@@30i
+    def test_signed_durations(self) -> None:
         self.assertEqual(parse_duration("-0h30m"), timedelta(minutes=-30))
-        self.assertEqual(parse_duration("-0s"), timedelta(0))}
-RB
+        self.assertEqual(parse_duration("-0s"), timedelta(0))
+EOF
 ```
 
 ## AFK（離席モード）
@@ -90,30 +91,32 @@ Pebble では同期失敗時に処理が待ち続ける問題を再現し、待�
 
 ## ベンチマーク
 
+Luna・Astra は BH 0.6.0 開発版、Terra・Sol は 0.5.5 の結果です。Luna・Astra の標準 Pi は BH とは別に計測しました。
+
 - 比較する 3 構成：標準 Pi（`stock-pi`）、BH / JSON、BH / Freeform
 - 数値は各 5 回の中央値。棒の長さは課題・モデルごとに `stock-pi` を基準に表示
 - 最終回答を含め、モデルの応答 1 回が 1 ターン。複数ツールを同時に呼び出しても 1 ターン
 
 ### 課題 1：バグ修正
 
-![バグ修正の中央値は標準 Pi が 5〜6 ターン、BH が 3〜5 ターン。BH は全モデルでコストが増え、Luna の Freeform は時間も増加。](docs/openai-bugfix.ja.svg)
+![バグ修正の時間・ターン数・推定コスト](docs/openai-bugfix.ja.svg)
 
 ### 課題 2：リファクタリング
 
-![リファクタリングでは全 4 モデルで Freeform が標準 Pi より 27〜38% 短縮。7〜12 ターンから 2〜4 ターンに減少。](docs/openai-refactor.ja.svg)
+![リファクタリングの時間・ターン数・推定コスト](docs/openai-refactor.ja.svg)
 
 <details>
 <summary>計測条件・課題別の合格数</summary>
 
 - [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) の2課題を各モデル・各構成で5回ずつ実行
 - 環境：Pi 1.10.0、OpenAI Responses、推論強度 medium
-- 計測日：2026-12-29。BH 0.5.5 と標準 Pi を AFK オフで最大 24 並列で実行
+- AFK オフ、最大 24 並列。計測バッチ（標準 Pi / BH）：Luna: 20261229-183007 / 20261229-204104; Astra: 20261229-161634 / 20261229-191654
 - BH の比較条件：プロンプトと実行処理を揃え、入力形式のみ変更
 - 不合格の回も含め、指標ごとに中央値を算出
 - 再試行の待ち時間も所要時間に含める。エラー応答はターン数に含めない
-- `preview.bash` のコピー漏れでモデル呼び出し前に起動できなかった BH の 48 件は、ファイルを追加して再実行
+- 0.5.5 の計測時に `preview.bash` のコピー漏れでモデル呼び出し前に起動できなかった 48 件は、ファイルを追加して再実行
 - 推定コスト：Pi の記録値（実際の請求額とは異なる場合あり）
-- 合格数：両課題とも標準 Pi、BH / JSON、BH / Freeform がそれぞれ 20/20
+- 合格数：バグ修正: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20; リファクタリング: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 19/20
 
 </details>
 

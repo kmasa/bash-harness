@@ -162,7 +162,7 @@ test('sed -i previews old/new line numbers without changing stdout or child scri
     `sed -n '3p' c`, `sed -i '99d' c`, `sed -i 'bad[' c`,
     `bash -c 'sed -i "1d" c'`, 'wc -c < out'], process.cwd(), saved);
   const log = i => readFile(pieces[i].log, 'utf8');
-  const preview = ' 1:1\n-2:2\n 2:3\n-4:4\n+3:four\n 4:5\n 5:6\n 6:7\n 7:8\n 8:9\n';
+  const preview = 'Deleted:\n-2:2\n-4:4\nCurrent:\n 1:1\n 2:3\n+3:four\n 4:5\n 5:6\n 6:7\n 7:8\n 8:9\n';
   assert.equal(await log(3), `sed: a b\n${preview}sed: c\n${preview}`);
   assert.equal(await log(4), 'four\n');
   assert.equal(await log(5), 'sed: c (no changes)\n');
@@ -186,24 +186,105 @@ wq
 END`, 'cat out', 'cat "a b"', `printf 'q\\n' | ed -s "a b"`,
     `printf '99d\\n' | ed -s "a b"`], process.cwd(), saved);
   const log = i => readFile(pieces[i].log, 'utf8');
-  assert.equal(await log(2), 'ed: a b\n 1:1\n-2:2\n+2:two\n+3:extra\n 4:3\n');
+  assert.equal(await log(2), 'ed: a b\nDeleted:\n-2:2\nCurrent:\n 1:1\n+2:two\n+3:extra\n 4:3\n');
   assert.equal(await log(3), 'two\n');
   assert.equal(await log(4), '1\ntwo\nextra\n3\n');
   assert.equal(await log(5), 'ed: a b (no changes)\n');
   assert.notEqual(pieces[6].exit, 0);
 });
-test('edit inserts a whole file or selected 1-based lines', async t => {
+test('aaed uses original lines, literal bodies and the numbered diff', async t => {
   const saved = await Blocks.create();
   t.after(() => saved.close());
-  const pieces = await run(['cd "$SCRATCH"', 'printf "a\nb\nc\n" > part', 'seq 4 > target',
-    `edit -q target <<'RB'
-insert 1, file("part", 2..3)
-insert 2, file("part", 3..)
-insert 3, file("part", 1)
-insert 4, file("#$tmp/part")
-RB`, 'cat target'], process.cwd(), saved);
-  assert.equal(await readFile(pieces[4].log, 'utf8'), 'b\nc\n1\nc\n2\na\n3\na\nb\nc\n4\n');
+  const pieces = await run(['cd "$SCRATCH"', `aaed target <<'EOF'
+@@1i
+1
+2
+3
+4
+5
+6
+EOF`,
+    String.raw`aaed target <<'EOF'
+@@1i
+@dataclass
+@@2,3c
+    @property
+    pattern = r"\s*(\d+\.\d+)"
+
+@@4a
+\@@12i
+@@5|true
+@@6d
+EOF`, 'cat target'], process.cwd(), saved);
+  assert.match(await readFile(pieces[1].log, 'utf8'), /^aaed: target\n\+1:1\n/);
+  assert.equal(await readFile(pieces[3].log, 'utf8'),
+    '@dataclass\n1\n    @property\n    pattern = r"\\s*(\\d+\\.\\d+)"\n\n4\n@@12i\n');
+  assert.match(await readFile(pieces[2].log, 'utf8'), /^aaed: target\nDeleted:\n-2:2\n-3:3\n-5:5\n-6:6\nCurrent:\n\+1:@dataclass\n 2:1\n/);
 });
+
+test('aaed moves, copies and swaps original lines in one patch', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const pieces = await run(['cd "$SCRATCH"', 'printf "%s\\n" A B C D E F > letters',
+    `aaed letters <<'EOF'
+@@2,3m0
+@@1t$
+@@4x5,6
+EOF`, 'cat letters'], process.cwd(), saved);
+  assert.match(await readFile(pieces[2].log, 'utf8'), /^aaed: letters\nDeleted:/);
+  assert.equal(await readFile(pieces[3].log, 'utf8'), 'B\nC\nA\nE\nF\nD\nA\n');
+});
+
+test('aaed lists deleted content and blank lines before both current hunks', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const pieces = await run(['cd "$SCRATCH"',
+    `seq 55 | awk 'NR == 35 || NR == 51 {print "    tax_exempt: bool = False"; next} NR == 50 {print ""; next} 1' > models.py`,
+    `aaed models.py <<'EOF'
+@@35d
+@@50d
+EOF`], process.cwd(), saved);
+  const preview = await readFile(pieces[2].log, 'utf8');
+  assert.match(preview, /^aaed: models.py\nDeleted:\n-35:    tax_exempt: bool = False\n-50:<blank>\nCurrent:\n/);
+  const current = preview.split('Current:\n')[1];
+  assert.match(current, / 35:36\n/);
+  assert.match(current, /\n--\n 44:45\n/);
+  assert.match(current, / 49:    tax_exempt: bool = False\n/);
+  assert.doesNotMatch(current, /^-\d/m);
+});
+
+test('aaed previews the first and last five lines of each deletion', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const pieces = await run(['cd "$SCRATCH"', 'seq 35 > target',
+    `aaed target <<'EOF'
+@@1,10d
+@@12,22d
+@@24,35d
+EOF`], process.cwd(), saved);
+  const lines = (start, n) => Array.from({length: n}, (_, i) => `-${start+i}:${start+i}`);
+  assert.equal(await readFile(pieces[2].log, 'utf8'), [
+    'aaed: target', 'Deleted:', ...lines(1, 10),
+    ...lines(12, 5), '... 1 deleted lines omitted ...', ...lines(18, 5),
+    ...lines(24, 5), '... 2 deleted lines omitted ...', ...lines(31, 5),
+    'Current:', ' 1:11', ' 2:23', '',
+  ].join('\n'));
+});
+
+test('aaed rejects invalid patches before writing any changes', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const invalid = ['@@2x', '@@bad', '@@9d', '@@2,3i\nnew', '@@2,3d\n@@3c\nnew', '@@2d\ntext', '@@2c'];
+  const pieces = await run(['cd "$SCRATCH"', 'seq 3 > target',
+    ...invalid.map(body => `aaed target <<'END'\n@@1c\nfirst\n${body}\nEND`),
+    'cat target'], process.cwd(), saved);
+  for (const piece of pieces.slice(2, 2 + invalid.length)) {
+    assert.notEqual(piece.exit, 0, piece.source);
+    assert.match(await readFile(piece.log, 'utf8'), /no edits written/);
+  }
+  assert.equal(await readFile(pieces[2 + invalid.length].log, 'utf8'), '1\n2\n3\n');
+});
+
 test('first Bash marker is optional, including before a parallel block', () => {
   const script = 'cat <<EOF\n#!bash\nEOF\n#!bash\necho second';
   const blocks = parse(script);

@@ -38,14 +38,24 @@ _bh_sed_preview() {
   _bh_preview sed "$@"
 }
 
-# Both callers supply the local array files. Keep the original stdin for ed.
+aaed() {
+  local -a files=()
+  if [[ $# == 1 && "$1" != --help && "$1" != --version ]]; then files+=("$1"); fi
+  _bh_preview aaed "$@"
+}
+
+# Callers supply the local array files. Keep the original stdin.
 _bh_preview() (
   set +o pipefail  # diff returns 1 for normal changes.
   local dir i arg
   dir=$(mktemp -d "$SCRATCH/preview.XXXXXXXX") || exit 1
   trap 'rm -rf -- "$dir"' EXIT
   for i in "${!files[@]}"; do
-    cp -- "${files[i]}" "$dir/$i" || exit 1
+    if [[ "$1" == aaed && ! -e "${files[i]}" ]]; then
+      : > "$dir/$i"
+    else
+      cp -- "${files[i]}" "$dir/$i" || exit 1
+    fi
   done
   command "$@" || exit $?
   for i in "${!files[@]}"; do
@@ -55,17 +65,32 @@ _bh_preview() (
       continue
     fi
     printf '%s: %s\n' "$1" "$arg"
-    diff -U5 -- "$dir/$i" "$arg" | awk '
+    : > "$dir/current"
+    diff -U5 -- "$dir/$i" "$arg" | awk -v current_file="$dir/current" '
+      function flush_deleted(    i) {
+        if (count > 10) print "... " count - 10 " deleted lines omitted ..."
+        for (i = (count > 10 ? count - 4 : 6); i <= count; i++) print tail[i % 5]
+        count = 0
+      }
+      count && !/^-/ { flush_deleted() }
       NR <= 2 && /^(---|\+\+\+) / { next }
       /^@@ / {
-        if (hunks++) print "--"
+        if (hunks++) print "--" > current_file
         old = -$2; current = +$3; next
       }
-      /^-/ { print "-" old++ ":" substr($0, 2); next }
-      /^\+/ { print "+" current++ ":" substr($0, 2); next }
-      /^ / { old++; print " " current++ ":" substr($0, 2); next }
+      /^-/ {
+        if (!deleted++) print "Deleted:"
+        line = "-" old++ ":" (/^-[[:space:]]*$/ ? "<blank>" : substr($0, 2))
+        if (++count <= 5) print line
+        else tail[count % 5] = line
+        next
+      }
+      /^\+/ { print "+" current++ ":" substr($0, 2) > current_file; next }
+      /^ / { old++; print " " current++ ":" substr($0, 2) > current_file; next }
       { print }
+      END { flush_deleted(); if (deleted) print "Current:" }
     '
+    cat "$dir/current"
   done >&2
   exit 0
 )

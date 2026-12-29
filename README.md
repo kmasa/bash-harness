@@ -4,7 +4,7 @@
 
 [![Terra refactoring, median turns: stock Pi 12, BH / JSON 3, BH / Freeform 2.](docs/terra.svg)](#benchmarks)
 
-All 120 runs passed with stock Pi and bash-harness 0.5.5. [Results by model](#benchmarks)
+119 of 120 runs passed across stock Pi and bash-harness. [Results by model](#benchmarks)
 
 [日本語](README.ja.md) · [Usage guide](USAGE.md) · [AFK review and DeepSWE](#afk-mode)
 
@@ -32,25 +32,26 @@ pi install npm:bash-harness
 - OpenAI Responses custom tools let the model use literal line breaks and quotes.
 - Only the input format changes. Batching, parallel execution, and saved output work the same way.
 
-**Example: adding a Python test with the Ruby `edit` command inside Bash**
+**Example: adding a Python test with [`aaed`](aaed/README.md) inside Bash**
 
-These excerpts show the same edit, shortened from model-generated calls in the bug fix benchmark.
+These examples show the same patch in both input formats.
 
 JSON — line breaks become `\n` and Python quotes become `\"`:
 
 ```json
-{"input":"#!bash\nedit tests/test_durations.py <<'RB'\ninsert 30, %q{    def test_signed_durations(self) -> None:\n        self.assertEqual(parse_duration(\"-0h30m\"), timedelta(minutes=-30))\n        self.assertEqual(parse_duration(\"-0s\"), timedelta(0))}\nRB"}
+{"input":"#!bash\naaed tests/test_durations.py <<'EOF'\n@@30i\n    def test_signed_durations(self) -> None:\n        self.assertEqual(parse_duration(\"-0h30m\"), timedelta(minutes=-30))\n        self.assertEqual(parse_duration(\"-0s\"), timedelta(0))\nEOF"}
 ```
 
 Freeform — line breaks and quotes stay intact:
 
 ```bash
 #!bash
-edit tests/test_durations.py <<'RB'
-insert 30, %q{    def test_signed_durations(self) -> None:
+aaed tests/test_durations.py <<'EOF'
+@@30i
+    def test_signed_durations(self) -> None:
         self.assertEqual(parse_duration("-0h30m"), timedelta(minutes=-30))
-        self.assertEqual(parse_duration("-0s"), timedelta(0))}
-RB
+        self.assertEqual(parse_duration("-0s"), timedelta(0))
+EOF
 ```
 
 ## AFK mode
@@ -90,29 +91,31 @@ Review changed 98 of 102 patches. Partial scores rose on 7 tasks, stayed flat on
 
 ## Benchmarks
 
+BH versions: 0.6.0 development builds for Luna and Astra, 0.5.5 for Terra and Sol. Stock Pi was measured separately for Luna and Astra.
+
 - Each value is the median of five runs. Bars are relative to `stock-pi` for each task and model.
 - Each model response counts as one turn, including the final answer. Parallel tool calls in the same response count as one turn.
 
 ### Task 1: Bug fix
 
-![Bug fix: median turns were 5–6 for stock Pi and 3–5 for BH. BH cost more on all four models, and Freeform was slower on Luna.](docs/openai-bugfix.svg)
+![Bug fix: time, turns and estimated cost](docs/openai-bugfix.svg)
 
 ### Task 2: Refactoring
 
-![Refactoring: Freeform took 27–38% less time than stock Pi across four OpenAI models, with 2–4 turns instead of 7–12.](docs/openai-refactor.svg)
+![Refactoring: time, turns and estimated cost](docs/openai-refactor.svg)
 
 <details>
 <summary>Benchmark setup and pass counts</summary>
 
 - Two [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) tasks, five runs per model, setup, and task.
 - Pi 1.10.0, OpenAI Responses, medium reasoning effort.
-- Stock Pi and BH 0.5.5 ran with AFK disabled on December 29, 2026, with up to 24 concurrent runs.
+- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261229-183007 / 20261229-204104; Astra: 20261229-161634 / 20261229-191654
 - Both BH modes used the same prompt and execution logic. Only the input format differed.
 - Medians were calculated separately for each metric, including failed runs.
 - Elapsed time includes retries. API errors do not count as turns.
-- We reran 48 BH launches that failed before model invocation because the setup omitted a required file (`preview.bash`).
+- The original 0.5.5 batch reran 48 launches that failed before model invocation because the setup omitted `preview.bash`.
 - Costs are Pi estimates, not billed amounts.
-- Both tasks: stock Pi, BH / JSON and BH / Freeform each passed 20/20 runs per task.
+- Bug fix: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 19/20
 
 </details>
 

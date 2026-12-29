@@ -113,6 +113,8 @@ test('keep batching and AFK with V-model but no mandatory mutation test', () => 
 - If the latest Bash result`));
   assert.match(systemPrompt, /\[afk\].*?Keep going while work remains\..*?\n<\/rules>/);
   assert.ok(systemPrompt.includes("Combine bash calls: search & read → write & verify & commit if all pass."));
+  assert.ok(systemPrompt.includes("Combine all edits to each file in ONE aaed heredoc using ORIGINAL line numbers. Separate aaed runs can shift line numbers."));
+  assert.ok(systemPrompt.includes("Use only aaed for patches, not Python/sed/ed."));
   assert.doesNotMatch(systemPrompt, /break it in a copy/);
 });
 test('media is a standalone tool returning PNG content, not text files', async t => {
@@ -128,7 +130,7 @@ test('media is a standalone tool returning PNG content, not text files', async t
   await assert.rejects(view('text'), /unsupported image format/);
 });
 
-function stream(t) {
+function stream(t, kind = 'toolcall') {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const hooks = {};
   install({ on(key, fn) { hooks[key] = fn; }, registerTool() {}, registerMessageRenderer() {} }, 'append');
@@ -137,7 +139,7 @@ function stream(t) {
     assistantMessageEvent: { type, contentIndex: 0, delta,
       partial: { content: [{ type: 'toolCall', name: 'bash' }] } },
   }, ctx);
-  emit('toolcall_start');
+  emit(kind + '_start');
   return { emit, count: () => ctx.abort.mock.callCount() };
 }
 
@@ -152,12 +154,8 @@ test('model history keeps original heredocs alongside numbered results', async t
   await hooks.session_start();
   t.after(() => hooks.session_shutdown());
   const input = `cat > "$tmp/sample" <<'EOF'
-original
+replacement
 EOF
-edit "$tmp/sample" <<'RB'
-delete 1
-insert 1, "replacement"
-RB
 sed -i -f - "$tmp/sample" <<'SED'
 s/replacement/changed/
 SED
@@ -171,9 +169,6 @@ second
 .
 wq
 ED
-edit "$tmp/missing" <<'RB'
-delete 9
-RB
 echo done`;
   const ctx = { cwd: process.cwd() };
   const result = await tool.execute('call', { input }, undefined, undefined, ctx);
@@ -187,7 +182,6 @@ echo done`;
   if (!sent[1].content[0].text.includes("ed: command not found")) {
     assert.match(sent[1].content[0].text, /\+2:second/);
   }
-  assert.doesNotMatch(sent[1].content[0].text, /1:original/);
   assert.match(sent[1].content[0].text, /1:replacement/);
   assert.equal(messages[0].content[0].arguments.input, input);
 });
@@ -297,6 +291,38 @@ test('aborting #!wait leaves the job available for another wait', { timeout: 500
   await run('touch "$tmp/go"');
   assert.doesNotMatch((await run(`#!wait [${id}]`)).content[0].text, /\$\?=/);
 });
+test('answer text tolerates silence but aborts repeated output', t => {
+  const { emit, count } = stream(t, 'text');
+  emit('text_delta', 'Here are the results:');
+  t.mock.timers.tick(15000);
+  assert.equal(count(), 0);
+  emit('text_delta', 'same sentence. '.repeat(80));
+  t.mock.timers.tick(1000);
+  assert.equal(count(), 1);
+});
+
+test('completed answer cancels repetition checks', t => {
+  const { emit, count } = stream(t, 'text');
+  emit('text_delta', 'abc'.repeat(1000));
+  emit('text_end');
+  t.mock.timers.tick(15000);
+  assert.equal(count(), 0);
+});
+
+for (const [size, lines] of [[1024, 6], [2048, 20], [4096, 40], [8192, 90]]) {
+  test(`repetition first detected with a full ${size}-character window`, t => {
+    const { emit, count } = stream(t);
+    const block = Array.from({ length: lines }, (_, j) => `let x${j} = ${j ** 3};\n`).join('');
+    const text = block.repeat(Math.ceil(size / block.length)).slice(-size);
+    emit('toolcall_delta', text.slice(0, -1));
+    t.mock.timers.tick(1000);
+    assert.equal(count(), 0);
+    emit('toolcall_delta', text.slice(-1));
+    t.mock.timers.tick(1000);
+    assert.equal(count(), 1);
+  });
+}
+
 test('repeated arguments abort at the next 1s check, once', t => {
   const { emit, count } = stream(t);
   for (let i = 0; i < 2048; i++) emit('toolcall_delta', '§');
@@ -365,6 +391,20 @@ test('user prompt includes pending BG output as a purgeable jobs call', { timeou
   messages.push({ role: 'custom', customType: 'tool-purge', timestamp: 3 });
   assert.ok(!(await context()).some(m => m.role === 'toolResult'));
 });
+test('only U changes color above 10k and 20k user tokens', async () => {
+  const hooks = {};
+  install({ on(key, fn) { hooks[key] = fn; }, registerTool() {}, registerMessageRenderer() {},
+    getFlag: () => '30000' }, 'append');
+  const status = {};
+  const ctx = { ui: { theme: { fg: (color, text) => `[${color}:${text}]` },
+    setStatus(key, value) { status[key] = value; }, notify() {} } };
+  for (const [tokens, label] of [[10000, 'U10k'], [10001, '[warning:U11k]'],
+    [20000, '[warning:U20k]'], [20001, '[error:U21k]'], [26000, '[error:U26k]']]) {
+    await hooks.context({ messages: [{ role: 'user', content: 'x'.repeat(tokens * 4) }] }, ctx);
+    assert.equal(status['conversation-budget'], `${label} A0k`);
+  }
+});
+
 test('bash results retain their original purge countdown across requests', async () => {
   const hooks = {};
   install({ on(key, fn) { hooks[key] = fn; }, registerTool() {}, registerMessageRenderer() {},
@@ -408,8 +448,9 @@ test('initial harness transcript stays visible and pinned; purge takes one statu
   assert.match(message.content, /bh status/);
   assert.match(message.content, /== benchmark\/report.py/);
   assert.match(message.content, /bh search --help/);
+  assert.match(message.content, /aaed --help\naaed - AI Agent Editor/);
   assert.match(message.content, /^#!bash \[001\]\n/);
-  assert.match(message.content, /\[005\] .* \$ bh summary\n/);
+  assert.match(message.content, /\[006\] .* \$ bh summary\n/);
   assert.ok(render(message, { expanded: false }));
   const messages = [{ role: 'user', content: 'benchmark/report.py', timestamp: 1 },
     { ...message, role: 'custom', timestamp: 2 }];
@@ -436,4 +477,46 @@ test('initial harness transcript stays visible and pinned; purge takes one statu
   messages.push(structuredClone(answer), { role: "custom", customType: "tool-purge", timestamp: 6 });
   assert.match((await context())[3].content[0].text, /line 10\n… .*#!read \[chat:abc123\]\nline 12/);
   assert.match((await run("#!read [chat:abc123] 11-11")).content[0].text, /line 11/);
+});
+
+test('long user input is auto-read once in context and expires with manual or automatic purge', async t => {
+  const hooks = {}, status = {};
+  let tool;
+  install({
+    on(key, fn) { (hooks[key] ??= []).push(fn); },
+    registerTool(def) { tool = def; }, registerMessageRenderer() {},
+    getActiveTools: () => [], getAllTools: () => [], setActiveTools() {}, getFlag: () => '100',
+  }, 'append');
+  const text = Array.from({ length: 201 }, (_, i) => `row ${i+1}`).join('\n');
+  const image = { type: 'image', data: 'AA==', mimeType: 'image/png' };
+  const user = { role: 'user', timestamp: 1, content: [{ type: 'text', text }, image] };
+  const branch = [{ type: 'message', id: 'abc123', message: user }];
+  const ctx = { cwd: process.cwd(), sessionManager: { getBranch: () => branch },
+    ui: { setStatus(k, v) { status[k] = v; } }, model: { api: 'openai-responses', provider: 'test', id: 'test' } };
+  await hooks.session_start[0]();
+  t.after(() => hooks.session_shutdown[0]());
+  const context = async (...rest) => (await hooks.context[0]({ messages: [structuredClone(user), ...rest] }, ctx)).messages;
+  const first = await context();
+  assert.deepEqual(first.map(m => m.role), ['user', 'assistant', 'toolResult']);
+  assert.match(first[0].content[0].text, /row 100\n… .*#!read \[chat:abc123\].*\nrow 102/);
+  assert.deepEqual(first[0].content[1], image);
+  assert.equal(first[1].content[0].arguments.input, '#!read [chat:abc123]');
+  assert.equal(first[1].content[0].id, first[2].toolCallId);
+  assert.equal(first[2].content[0].text, text);
+  assert.deepEqual(await context(), first);
+  const turns = Array.from({ length: 15 }, (_, i) => ({ role: 'assistant', timestamp: i+2, content: [{ type: 'text', text: 'ok' }] }));
+  for (const rest of [turns, [{ role: 'custom', customType: 'tool-purge', timestamp: 20 }]]) {
+    const after = await context(...rest);
+    assert.deepEqual(after[0], first[0]);
+    assert.ok(!after.some(m => m.role === 'toolResult'));
+    assert.match(status['tool-budget'], /^T0k/);
+  }
+  const read = await tool.execute('test', { input: '#!read [chat:abc123] 101-101' }, undefined, undefined, ctx);
+  assert.match(read.content[0].text, /row 101/);
+  user.content = 'x'.repeat(104000);
+  assert.equal((await context())[2].content[0].text, user.content);
+  assert.equal(status['conversation-budget'], 'U4k A0k');
+  assert.match(status['tool-budget'], /^T27k/);
+  branch.push({ type: 'compaction' });
+  assert.equal((await context()).length, 1);
 });

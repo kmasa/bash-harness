@@ -45,7 +45,7 @@ BH stops managed jobs on session exit. For a persistent Linux service, use `sets
 | 1 MiB per statement, stdout and stderr combined | Exceeding the limit stops the block (exit 125) and keeps the first MiB. Redirect large output to a file. |
 | 400,000 bytes of combined Bash output per tool call | Above this, the result gives sizes and IDs instead of output bodies. Retrieve selected lines with `#!read`. |
 | No harness argument data for 10 seconds | Abort generation. No limit on total generation time. |
-| Highly repetitive harness arguments | Every second, abort if the last 2,048 characters compress to less than 10% of their original byte size with DEFLATE. |
+| Highly repetitive tool arguments or assistant text | Every second, abort if any trailing window (1,024, 2,048, 4,096 or 8,192 characters) compresses to less than 10% of its original byte size with DEFLATE. |
 
 ## Inspect a project
 
@@ -78,15 +78,18 @@ git log --oneline | bh clipout 20 100
 
 ## Edit a file
 
-Use `cat > FILE` for new files or rewrites and `sed -i` for patches.
+Use [`aaed`](aaed/README.md) with `@@1i` to create a file or fill an empty one. On a nonempty file, `@@1i` prepends text.
 
 ```bash
-sed -i -e '3,5d' -e '8s/timeout = 30/timeout = 60/' example.py
+aaed example.py <<'EOF'
+@@3,5d
+@@8|sed 's/timeout = 30/timeout = 60/'
+EOF
 ```
 
-Line numbers refer to the original input within one invocation. Direct `sed -i` calls in the BH shell print a diff with five context lines to stderr on success. Deletions (`-`) use old line numbers; additions (`+`) and context use new numbers. Check the result: sed can silently skip out-of-range addresses. Unchanged files show `no changes`. Use `command sed` to skip the preview. Child scripts still use the system sed.
+Use original line numbers. This deletes lines 3–5 and filters the original line 8 through `sed`. BH lists deleted lines first with their original numbers (`<blank>` for blank lines). For each deletion longer than 10 consecutive lines, BH shows the first and last five lines and the number omitted. It then shows the edited file with current line numbers and five lines of context on either side. Run `aaed --help` for the full syntax.
 
-If installed, `ed -s FILE` gets the same preview for the existing file named on the command line. Edit bottom-up as line numbers change, then save with `wq`. Writes to other paths are not tracked.
+`@@2,4m8` moves lines 2–4 after line 8, `@@2,4t0` copies them to the top, and `@@2x5,6` swaps line 2 with lines 5–6.
 
 ## Context budget
 
@@ -95,6 +98,7 @@ If installed, `ed -s FILE` gets the same preview for the existing file named on 
 - At 30/40/50/60/70/80/90k U+A+T, allow at most 15/10/8/5/4/3/1 turns respectively. `--tool-budget 15k` or `15000` shifts the starting threshold; the interval stays 10k. Parallel calls count once.
 - Each crossing updates the announced cutoff without extending the countdown. On expiry, purge only through the last announced boundary, keeping the final turn even if it adds more than 10k. At 90% of the model window, emergency removal overrides grace.
 - `/bh purge` removes all earlier tool calls and results from model input. Both manual and automatic cutoff preserve user text and saved output IDs. Older assistant replies over 30 lines keep the first 10 and last 20; use `#!read [chat:ID]` for the original.
+- User messages over 200 lines or ~4k estimated tokens keep up to 100 lines at each end (~4k total) and a `#!read [chat:ID]` link in U. BH automatically includes the full text as a tool result (T) from the first request until purge. The session retains the original.
 - On first launch, BH creates `~/.pi/agent/bash-harness.json` with default settings. Existing files are not overwritten.
 - Automatic compaction and plain `/compact` keep the opening message plus the latest 5k of chat and 2k of complete tool exchanges. Read older text with `#!read [chat:ID]`.
 - `/compact` with instructions still uses Pi's summary. Use `/bh compact off` to restore Pi's defaults for this session or set `"chatCompact": false` in the settings file.

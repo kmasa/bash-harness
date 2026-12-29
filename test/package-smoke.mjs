@@ -21,9 +21,10 @@ try {
     const tool = session.agent.state.tools.find(t => t.name === 'bash');
     assert.ok(tool, 'Pi did not load bash');
     const input = `echo original > sample.py
-edit sample.py <<'RB'
-insert 1, "added"
-RB
+aaed sample.py <<'PATCH'
+@@1i
+added
+PATCH
 bh summary sample.py
 cat sample.py`;
     const result = await tool.execute('smoke', { input });

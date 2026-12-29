@@ -33,6 +33,7 @@ bh=$setups/bash-harness
 ext=$bh/extensions/bash-harness
 mkdir -p "$ext" "$bh/hooks"
 cp -R ../{bin,oppi,*.ts,run-ruby,package.json,package-lock.json} "$ext/"
+install -Dm644 ../aaed/aaed.rb "$ext/aaed/aaed.rb"
 cp setup.sh "$bh/hooks/"
 args=(--image bh-eval-runner --setups-dir "$setups" --tasks-dir "$repo/tasks" --tasks task_02_refactor --passes 1)
 case "${1:-}" in
