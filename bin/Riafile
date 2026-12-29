@@ -1,7 +1,23 @@
+require 'json'
 require 'set'
 base = __dir__
 here = ENV.fetch('RIA_PWD', Dir.pwd)
 
+cmd 'config', opt: '[<args...>]' do |args| # Show saved settings or set compact/cutoff/counts/review/afk on|off
+  key, value = args
+  require 'fileutils'
+  dir = File.expand_path(ENV.fetch('PI_CODING_AGENT_DIR', '~/.pi/agent'), here)
+  path = File.join(dir, 'bash-harness.json')
+  saved = File.exist?(path) ? JSON.parse(File.read(path)) : {}
+  if key
+    field = {'compact'=>'chatCompact', 'cutoff'=>'toolCutoff', 'counts'=>'showTokenCounts', 'review'=>'review', 'afk'=>'afk'}[key]
+    abort 'usage: bh config [compact|cutoff|counts|review|afk on|off]' unless args.size == 2 && field && %w[on off].include?(value)
+    saved[field] = value == 'on'
+    FileUtils.mkdir_p(dir)
+    File.write(path, JSON.pretty_generate(saved) + "\n")
+  end
+  puts JSON.pretty_generate(saved)
+end
 cmd 'skill' do # Show the bash-harness usage guide
   puts <<~'GUIDE'
     Combine bash calls: search & read → write & verify & commit if all pass. Run independent tasks in parallel.
@@ -9,29 +25,25 @@ cmd 'skill' do # Show the bash-harness usage guide
     1. Read known files directly in ONE command: bh view FILE1 FILE2 (line-numbered). No preliminary listing.
     2. Batch edits and relevant checks (lint, typecheck, test, diff).
 
-    Reading: bh view FILE:1-30 FILE:4- FILE FILE:-40 (last 40), or FILE 10-20 35+5 -10. bh summary [DIR|FILE|NAME...] (directory or ambiguous name: file map; unique file: full below 10kB, otherwise definitions). Prefer bh search [-40] PATTERN [PATH...] over rg | head.
+    Reading: bh view FILE:1-30 FILE:4- FILE FILE:-40 (last 40), or FILE 10-20 35+5 -10. bh summary [DIR|FILE|NAME...] (directory or ambiguous name: file map; unique file: full below 10kB, otherwise definitions). Prefer bh search [all|rg|sym] PATTERN [PATH...] over rg | head.
+    bh sym [ts|js] [-g] [-l] [-d N] 'name|other' [PATH...] shows declarations; -g finds enclosing functions, -l lists only, -d follows local dependencies.
     For tests/builds/benchmarks prefer bh check COMMAND... over COMMAND 2>&1 | tail or COMMAND | tee. It saves the full log, preserves exit status and prints the last 15 lines plus, on failure, the first 5 error/fail/panic matches with context.
     Use bh gcheck for git status --short, diff --stat and diff --check. For other output pipe to bh clipout [LINES] [WIDTH] (negative lines = tail).
-    Use create FILE <<'EOF' for new files/rewrites. For patches use bh edit (Ruby), not Python/sed/ed. Prefer delete + insert, one insert per block of text, ORIGINAL 1-based line numbers.
-    sub LINE, 'old', 'new' requires 3 arguments. Only for one word to one word (no whitespace); first match per line. LINE is a source line number or array of line numbers, not a count. Use delete + insert for everything else. Use %q{} for balanced text or a quoted heredoc for unmatched braces:
-    bh edit FILE <<'RB'
-    delete 8..12
-    insert 8, <<'TEXT'
-    function example() {
-      return true;
-    TEXT
-    insert 3, %q{first line
-    second line}
-    RB
-    bh edit shows updated lines ±5. Check the output: did each change land on the intended lines? Use bh edit -q FILE for silent success or bh edit -n N FILE for ±N context lines (0: changed lines only).
+    For patches use sed -i or ed, not Python.
 
     End the last statement with & to return with a PID instead of waiting. For long checks run bh check COMMAND... & then use #!wait [002] with the returned statement ID instead of polling "$OUTPUT/002" (live or saved stdout+stderr).
     Detached completions appear once on a subsequent harness result. #!jobs lists running and finished background jobs. #!history [substring] shows the last 40 matching completed commands (first line, case-sensitive); session index: "$OUTPUT/index.jsonl". Use #!read [ID] for output.
   GUIDE
 end
 
+rg_open = lambda do |args, &block|
+  IO.popen(['rg', *args], in: File::NULL, &block)
+rescue Errno::ENOENT
+  abort 'bh: rg not found (install ripgrep)'
+end
+
 list_files = lambda do |dir|
-  paths = IO.popen(['rg', '--files', '-0', '--', dir], &:read).split("\0")
+  paths = rg_open.call(['--files', '-0', '--', dir], &:read).split("\0")
   exit $?.exitstatus if $?.exitstatus > 1
   paths.map { |p| p.delete_prefix('./') }.sort
 end
@@ -90,7 +102,6 @@ status = lambda do
   end
   index = File.join(ENV['OUTPUT'], 'index.jsonl') if ENV['OUTPUT']
   if index && File.file?(index)
-    require 'json'
     File.readlines(index).last(5).each do |line|
       p = JSON.parse(line)
       puts "[#{p['id']}] exit=#{p['exit']} #{p['elapsed']}s #{p['source']}"
@@ -100,6 +111,24 @@ end
 
 cmd 'status' do # Show Git status, diff stats and the last five commands
   Dir.chdir(here) { status.call }
+end
+
+ts_file = /\.(?:[cm]?[tj]s|[tj]sx)\z/i
+ts_symbols = lambda do |files, mode, pattern, depth = 0|
+  next if files.empty?
+  $stdout.flush
+  IO.popen(['node', File.join(base, 'sym.mjs'), mode, pattern, depth.to_s], 'w') { |io| io.write(JSON.generate(files)) }
+  exit $?.exitstatus unless $?.success?
+end
+
+cmd 'sym', opt: '[*all|ts|rb|py|js|c] [-g] [-l] [-d|--depth <N:0..=0>] <PATTERN> [<PATHS...>]' do |all, g, l, d, pattern, paths| # TS/JS declarations (-g: text, -l: list, -d N: local dependency depth)
+  abort "bh sym: #{all} not implemented (available: ts, js)" unless %w[all ts js].include?(all)
+  ext = { 'ts' => /\.(?:[cm]?ts|tsx)\z/i, 'js' => /\.(?:[cm]?js|jsx)\z/i }.fetch(all, ts_file)
+  Dir.chdir(here) do
+    paths = ['.'] if paths.empty?
+    files = paths.flat_map { |p| File.file?(p) ? [p] : list_files.call(p) }
+    ts_symbols.call(files.grep(ext).uniq { |p| File.expand_path(p) }, "#{g ? 'grep' : 'sym'}#{l ? '-list' : ''}", pattern, d || 0)
+  end
 end
 
 cmd 'summary', opt: '[<paths...>]' do |paths| # List files, show files under 10 kB or summarize definitions
@@ -117,12 +146,7 @@ cmd 'summary', opt: '[<paths...>]' do |paths| # List files, show files under 10 
     paths.uniq.each do |name|
       if !auto && File.directory?(name)
         words = ENV.fetch('BH_SUMMARY_WORDS', '').split.to_set
-        if !words.empty?
-          tracked = IO.popen(['git', 'ls-files', '-z', '--', name], err: File::NULL, &:read)
-          sources = tracked.split("\0").select { |p| File.file?(p) } if $?.success?
-        end
-        sources ||= list_files.call(name)
-        overview.call(sources.grep(/\.(rb|py|c|h|cc|cpp|cxx|hpp|hh|hxx|cs)\z/i), words)
+        overview.call(list_files.call(name).grep(/\.(rb|py|c|h|cc|cpp|cxx|hpp|hh|hxx|cs|[cm]?[tj]s|[tj]sx)\z/i), words)
         next
       end
       matches = !auto && File.file?(name) ? [name] : resolve_files.call(name, files ||= list_files.call('.'))
@@ -137,6 +161,10 @@ cmd 'summary', opt: '[<paths...>]' do |paths| # List files, show files under 10 
       full = File.size(path) < 10_000
       next if full && already_read.call(path)
       puts "== #{path} (#{File.foreach(path, mode: 'rb').count}lines#{', index' unless full}) =="
+      if !full && ts_file.match?(path)
+        ts_symbols.call([path], 'index', '.')
+        next
+      end
       pattern = case File.extname(path).downcase
       when '.rb' then /^\s*(?:class|module|def|attr_\w+)\s+/
       when '.py' then /^\s*(?:class|(?:async\s+)?def)\s+/
@@ -239,10 +267,49 @@ cmd 'clipout', opt: '<LINES:int=40> <WIDTH:int=200>' do |lines, width| # Limit l
   clip.call(STDIN, lines, width)
 end
 
-cmd 'search', opt: '[-<N>] <PATTERN> [<PATHS...>]' do |n, pattern, paths| # Search with rg (first N matches, default 40)
-  paths << '.' if paths.empty?
-  IO.popen(['rg', '-n', pattern, *paths], chdir: here, in: File::NULL) { |io| clip.call(io, n || 40, 200) }
-  exit $?.exitstatus
+cmd 'search', opt: '[*all|rg|sym] <PATTERN> [<PATHS...>]' do |all, pattern, paths| # Search text and related TS/JS definitions
+  # rg: <=100 matching lines: print all. Otherwise save ALL, report totals and show per-file counts if <=100 files.
+  # sym: Separate 10 kB for whole TS/JS definitions, same-file dependencies and enclosing functions. Skip blocks that don't fit.
+  # Example: bh search 'run|query' src -g '*.tsx'
+  require 'tempfile'
+  Dir.chdir(here) do
+    counts = Hash.new(0)
+    hits = Hash.new { |h, file| h[file] = [] }
+    rows = []
+    log = nil
+    single = File.file?(paths.first.to_s) && paths.count { |p| File.exist?(p) } == 1
+    rg_open.call(['--json', '-n', '-e', pattern, *paths]) do |io|
+      io.each_line do |line|
+        event = JSON.parse(line)
+        next unless event['type'] == 'match'
+        data = event['data']
+        file = data['path']['text'] || data['path']['bytes'].unpack1('m')
+        n = data['line_number']
+        if all != 'rg' && ts_file.match?(file)
+          hits[file] << [n, data['submatches'].map { |m| [m['start'], m['end']] }]
+        end
+        next if all == 'sym'
+        counts[file] += 1
+        text = data['lines']['text'] || data['lines']['bytes'].unpack1('m')
+        row = "#{file + ':' unless single}#{n}:#{text}"
+        if rows.length == 100 && !log
+          log = Tempfile.create(['search-', '.log'], ENV['SCRATCH'])
+          log.puts rows
+        end
+        log ? log.puts(row) : rows << row
+      end
+    end
+    status = $?.exitstatus
+    if log
+      log.close
+      puts "rg: #{counts.values.sum} matching lines in #{counts.size} #{counts.size == 1 ? 'file' : 'files'}", "log: #{log.path}"
+      counts.sort_by { |file, count| [-count, file] }.each { |file, count| puts "#{count} #{file}" } if counts.size <= 100
+    else
+      puts rows
+    end
+    ts_symbols.call(hits, 'search', pattern) unless hits.empty?
+    exit status
+  end
 end
 
 cmd 'gcheck' do # Show Git changes, diff stats and whitespace errors

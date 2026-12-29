@@ -2,11 +2,11 @@
 
 **2 tools. Fewer turns.** Replace [Pi](https://pi.dev/)'s built-in coding tools with `bash` for commands and file edits and `media` for viewing local images. Run commands in parallel, reuse saved output, and write Bash without JSON escaping in Freeform mode.
 
-[![Terra refactoring, median turns: stock Pi 12, BH / JSON 4, BH / Freeform 3.](docs/terra.svg)](#benchmarks)
+[![Terra refactoring, median turns: stock Pi 12, BH / JSON 3, BH / Freeform 2.](docs/terra.svg)](#benchmarks)
 
-All 120 runs passed with stock Pi and bash-harness 0.5.0. [Results by model](#benchmarks)
+All 120 runs passed with stock Pi and bash-harness 0.5.5. [Results by model](#benchmarks)
 
-[日本語](README.ja.md) · [Usage guide](USAGE.md)
+[日本語](README.ja.md) · [Usage guide](USAGE.md) · [AFK review and DeepSWE](#afk-mode)
 
 ## Install
 
@@ -53,6 +53,41 @@ insert 30, %q{    def test_signed_durations(self) -> None:
 RB
 ```
 
+## AFK mode
+
+Use `/bh afk on` when you step away. Once the agent uses Bash, it tries alternatives within its existing permissions instead of waiting for answers. After the first `AFK_TASK_DONE`, it reviews the original request **once**, looking for counterexamples its tests missed. It can then use tools again to verify and fix suspected gaps. AFK is off by default. [Settings and behavior](USAGE.md#context-budget)
+
+### DeepSWE: 6 more passes, no passes lost
+
+On [102 scored tasks](bench/hlb/results/0.5.5/hf-deep-055-fix/review.csv), we graded the patch at first DONE and the final patch from the **same AFK run**. This was not an independent AFK-off comparison.
+
+| BH 0.5.5 · Qwen4-35B-A3B-FP8 (high) | First DONE | After review |
+|---|---:|---:|
+| Passed | 51/102 | **57/102** |
+| Pass rate | 50.00% | **55.88% (+5.88 pp)** |
+
+**1st of 29 by cost-adjusted score (94.02)** in our unofficial DeepSWE comparison. BH ranked 9th by pass rate and 2nd by cost.
+
+We weighted normalized pass rate at 70% and cost efficiency at 30%, using [Harness Leaderboard v0.1.24](https://huggingface.co/spaces/harness-hub/harness-leaderboard) prices. We compared [one local run per task](bench/hlb/results/0.5.5/hf-deep-055-fix/results.csv) with three runs each for 28 harnesses (excluding `rlm`) on the same 102 tasks. Recalculate with `python3 bench/hlb/board.py 055-fix`.
+
+<details>
+<summary>What changed and what review cost</summary>
+
+| Newly passing task | New requirement tests passed at first DONE | Final |
+|---|---:|---:|
+| anko-default-function-arguments | 1/2 | 2/2 |
+| arktype-json-schema-refs-dependencies | 23/25 | 25/25 |
+| bandit-incremental-cache-control | 87/88 | 88/88 |
+| dynamodb-toolbox-lazy-recursive-schemas | 15/37 | 37/37 |
+| ink-grid-box-layout | 24/25 | 25/25 |
+| pebble-durability-wait-apis | 13/59 | 59/59 |
+
+In Pebble, a failed sync could leave callers waiting forever. The agent reproduced the hang, propagated the error to waiters and ran race tests. In DynamoDB Toolbox, it fixed stack overflows on recursive schemas and corrected the types.
+
+Review changed 98 of 102 patches. Partial scores rose on 7 tasks, stayed flat on 90 and fell on 5. Review added a median of 2 min 8 s. Based on patch timestamps and session usage, we estimate $3.655 through first DONE and $1.134 afterward (23.7% of total cost, or **$0.189 per additional pass**). These estimates use local pricing, not leaderboard prices.
+
+</details>
+
 ## Benchmarks
 
 - Each value is the median of five runs. Bars are relative to `stock-pi` for each task and model.
@@ -60,22 +95,22 @@ RB
 
 ### Task 1: Bug fix
 
-![Bug fix: median turns fell from 5–6 with stock Pi to 3–4 in both BH modes. Both modes were faster than stock Pi on all four models.](docs/openai-bugfix.svg)
+![Bug fix: median turns were 5–6 for stock Pi and 3–5 for BH. BH cost more on all four models, and Freeform was slower on Luna.](docs/openai-bugfix.svg)
 
 ### Task 2: Refactoring
 
-![Refactoring: Freeform took 16–37% less time than stock Pi across four OpenAI models, with 3–6 turns instead of 7–12.](docs/openai-refactor.svg)
+![Refactoring: Freeform took 27–38% less time than stock Pi across four OpenAI models, with 2–4 turns instead of 7–12.](docs/openai-refactor.svg)
 
 <details>
 <summary>Benchmark setup and pass counts</summary>
 
 - Two [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) tasks, five runs per model, setup, and task.
 - Pi 1.10.0, OpenAI Responses, medium reasoning effort.
-- Stock Pi and BH 0.5.0 ran in one batch on December 27, 2026, with up to 24 concurrent runs.
+- Stock Pi and BH 0.5.5 ran with AFK disabled on December 29, 2026, with up to 24 concurrent runs.
 - Both BH modes used the same prompt and execution logic. Only the input format differed.
 - Medians were calculated separately for each metric, including failed runs.
 - Elapsed time includes retries. API errors do not count as turns.
-- One stock Pi bug fix run on Astra retried after an OAuth refresh error.
+- We reran 48 BH launches that failed before model invocation because the setup omitted a required file (`preview.bash`).
 - Costs are Pi estimates, not billed amounts.
 - Both tasks: stock Pi, BH / JSON and BH / Freeform each passed 20/20 runs per task.
 
@@ -111,22 +146,11 @@ To run Task 2 once per setup with your own model, start Docker and export `EVAL_
 
 ### Automatic tool history cutoff
 
-- Independently of compaction, BH removes older tool calls and results from model input while keeping chat text.
-- `@N` shows the turns remaining before cutoff. Parallel calls in a single response count as one turn.
-- Saved Bash output stays accessible by ID until Pi restarts.
-
-| Total tool tokens (defaults) | Turns left | History to remove |
-|---|---|---|
-| 30k | `@10` | Everything up to this point |
-| 60k | At most `@5` | Extend the cutoff through 60k |
-| 90k | `@1` | Extend the cutoff through 90k |
-
-The countdown never increases. If it’s already at `@3`, reaching 60k won’t reset it to `@5`.
-
-### Reading the token counters
-
-- `C13k/30k`: about 13k chat tokens. The 30k warning does not trigger compaction.
-- `T38k/30k@8`: about 38k tool tokens. Eight turns remain before the cutoff scheduled at 30k.
+- Independently of compaction, BH removes older tool calls and results from model input while keeping user text.
+- At automatic or manual cutoff, older assistant replies over 30 lines keep the first 10 and last 20. Use `#!read [chat:ID]` for the original.
+- `U2k A12k T10k @6k`: estimated user text, assistant text, tools and tokens until warning. `@1k<` means under 1k. The 30k chat warning does not trigger compaction.
+- At 30k U+A+T by default, the countdown starts at `@15t`. Every additional 10k updates the announced range without extending the countdown. Parallel calls count once.
+- Only the last announced range is purged, except at 90% of the model window, when BH purges immediately. Saved Bash output remains readable by ID until Pi restarts.
 
 [Settings and `/bh` commands](USAGE.md#context-budget)
 

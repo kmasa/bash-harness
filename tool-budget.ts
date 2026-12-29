@@ -1,33 +1,61 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
+import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 
 export function reviewAck(m: AgentMessage) {
   return m.role === 'assistant' &&
     m.content.filter(b => b.type === 'text').map(b => b.text).join('').trim() === 'BH_REVIEW_OK';
 }
-export function conversationTokens(messages: AgentMessage[], estimate: (message: AgentMessage) => number) {
-  let tokens = 0;
-  for (const m of messages) {
-    if (reviewAck(m)) continue;
-    if (m.role !== 'user' && m.role !== 'assistant') continue;
-    if (typeof m.content === 'string') tokens += estimate(m);
-    else tokens += estimate({ ...m, content: m.content.filter(b => b.type === 'text') });
-  }
-  return tokens;
-}
 
 export function toolBudget(messages: AgentMessage[], limit: number,
-  estimate: (message: AgentMessage) => number, refs: Map<string, string>) {
-  const graceFor = (n: number) => n >= 3 * limit ? 1 : n >= 2 * limit ? 5 : 10;
+  estimate: (message: AgentMessage) => number, refs: Map<string, string>,
+  model?: { contextWindow?: number }, getBranch?: () => SessionEntry[]) {
+  let user = 0, assistant = 0;
+  const ceiling = (model?.contextWindow || Infinity) * 0.9;
+  const turns = [15, 10, 8, 5, 4, 3, 1];
+  let announced = -1;
   let tokens = 0, cutoff = 0, remaining = 0;
   let boundary = 0, reserved = 0, lastRef = '', through = '';
+  let branch: SessionEntry[] | undefined;
+  function purgeThrough(end: number) {
+    for (; cutoff < end; cutoff++) {
+      const m = messages[cutoff];
+      if (m.role !== 'assistant' || !getBranch) continue;
+      const content = m.content.filter(b => b.type === 'text');
+      const body = content.map(b => b.text).join('\n');
+      const lines = body.split('\n');
+      if (lines.at(-1) === '') lines.pop();
+      if (lines.length <= 30) continue;
+      branch ??= getBranch();
+      const entry = branch.find(e => e.type === 'message' && e.message.role === 'assistant' &&
+        e.message.timestamp === m.timestamp &&
+        e.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n') === body);
+      if (!entry) continue;
+      const link = `… ${lines.length - 30} lines omitted. #!read [chat:${entry.id}]`;
+      const text = [...lines.slice(0, 10), link, ...lines.slice(-20)].join('\n');
+      const preview = { ...m, content: [{ type: 'text' as const, text }] };
+      assistant += estimate(preview) - estimate({ ...m, content });
+      if (messages === original) messages = messages.slice();
+      messages[cutoff] = preview;
+    }
+  }
+  // Only the model projection changes. Session entries remain readable by ID.
+  const original = messages;
   // Replay completed LLM turns, grouping parallel calls with all their results.
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     if (m.role === 'custom' && m.customType === 'tool-purge') {
-      cutoff = i + 1;
+      purgeThrough(i + 1);
       tokens = remaining = 0;
       lastRef = '';
       continue;
+    }
+    if (m.role === 'user' || m.role === 'assistant') {
+      if (!reviewAck(m)) {
+        const text = typeof m.content === 'string' ? m : { ...m, content: m.content.filter(b => b.type === 'text') };
+        const n = text.content.length ? estimate(text) : 0;
+        if (m.role === 'user') user += n;
+        else assistant += n;
+      }
     }
     if (m.role !== 'assistant') continue;
     const calls = m.content.filter(b => b.type === 'toolCall');
@@ -38,22 +66,37 @@ export function toolBudget(messages: AgentMessage[], limit: number,
       if (result.role === 'toolResult') lastRef = refs.get(result.toolCallId)?.split(' ').at(-1) ?? lastRef;
     }
 
+    // Expire the previous notice before considering this turn's new output.
     if (remaining && --remaining === 0) {
-      cutoff = boundary;
+      purgeThrough(boundary);
       tokens -= reserved;
       if (lastRef === through) lastRef = '';
     }
-    if (tokens >= limit) {
-      const grace = graceFor(tokens);
-      if (!remaining || grace < graceFor(reserved)) {
-        boundary = i + 1;
-        reserved = tokens;
-        through = lastRef;
-        remaining = remaining ? Math.min(remaining, grace) : grace;
-      }
+    if (limit === Infinity || !tokens) continue;
+    const total = user + assistant + tokens;
+    if (total >= ceiling) {
+      purgeThrough(i + 1);
+      tokens = remaining = 0;
+      lastRef = '';
+      continue;
+    }
+    const stage = Math.floor((total - limit) / 10_000);
+    if (stage >= 0 && (!remaining || stage > announced)) {
+      announced = stage;
+      const grace = turns[Math.min(stage, turns.length - 1)];
+      remaining = remaining ? Math.min(remaining, grace) : grace;
+      boundary = i + 1;
+      reserved = tokens;
+      through = lastRef;
     }
   }
-  if (!cutoff && !remaining) return { messages, tokens, remaining };
+  const when = remaining === 1 ? 'next turn' : `in ${remaining} turns`;
+  const notice = remaining ? `[tool purge ${when}${through ? ` through ${through}` : ''}. Save essential findings if needed.]` : '';
+  const left = limit === Infinity ? Infinity : Math.max(0, Math.min(limit, ceiling) - user - assistant - tokens);
+  const eta = remaining ? `@${remaining}t` : left === Infinity ? '' : left < 1000 ? '@1k<' : `@${Math.ceil(left / 1000)}k`;
+  const counts = `U${Math.ceil(user / 1000)}k A${Math.ceil(assistant / 1000)}k`;
+  const status = { tokens, remaining, notice, left, eta, counts, user, assistant };
+  if (!cutoff) return { messages, ...status, cutoff, boundaryIndex: 0 };
 
   const kept: AgentMessage[] = [];
   const ids: string[] = [];
@@ -74,13 +117,5 @@ export function toolBudget(messages: AgentMessage[], limit: number,
   });
   const boundaryIndex = kept.length;
   kept.push(...messages.slice(cutoff));
-  if (remaining) {
-    const when = remaining === 1 ? 'next turn' : `in ${remaining} turns`;
-    const text = `\n[tool purge: ${tokens}/${limit}, ${when}${through ? `, through ${through}` : ''}]`;
-    const last = kept.at(-1)!;
-    if (last.role === 'toolResult') {
-      kept[kept.length - 1] = { ...last, content: [...last.content, { type: 'text', text }] };
-    } else kept.push({ role: 'custom', customType: 'tool-warning', display: false, timestamp: last.timestamp, content: text });
-  }
-  return { messages: kept, tokens, remaining, cutoff, boundaryIndex };
+  return { messages: kept, ...status, cutoff, boundaryIndex };
 }

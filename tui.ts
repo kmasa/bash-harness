@@ -44,7 +44,7 @@ export function renderTranscript(text: string, rows: Row[], expanded: boolean) {
     }
     result += preview(text.slice(output, status));
     const footer = clean(text.slice(status, end));
-    if (footer) result += fg(footer.includes('] exit=0 ') || footer.includes('] pid=') ? muted : '255;123;123', footer);
+    if (footer) result += fg(/^\[\w+\] \d+sec/.test(footer) || footer.includes('] $?=0') || footer.includes('] exit=0 ') || footer.includes('] pid=') ? muted : '255;123;123', footer);
     pos = end;
   }
   return (result + preview(text.slice(pos))).trimEnd();

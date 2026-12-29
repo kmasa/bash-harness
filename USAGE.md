@@ -19,8 +19,8 @@ Blocks run in parallel. Statements inside a block run in order in one shell, so 
 [003] /work $ printf 'one\ntwo\n'
 one
 two
-[003] exit=0 elapsed=0.01sec lines=2
 ```
+- Command echoes show up to 20 characters of the first line. Normal commands and `#!wait` show only whole seconds on success (e.g. `[003] 2sec`) and omit the footer below one second. Failures show `$?=N`. Background updates show `[001] 433sec` while running and `[001] $?=0 433sec` when done. The PID appears at launch and in `#!jobs`.
 
 - **Block `[001]`**: run `001` in a later Bash block to replay the whole script from the current directory. Inspect it first with `cat "$(command -v 001)"`. Replaying repeats side effects.
 - **Statement `[003]`**: `#!read [003] 2` returns `two` without executing anything. Omit the line number for all lines or use `1-2` for an inclusive range. `#!read` accepts output IDs, not filenames.
@@ -37,22 +37,29 @@ bh check npm test &
 
 End the last statement with `&`. Use `#!jobs` to list jobs, then `#!wait [002]` with the **returned statement ID**, not the PID. User prompts and tool results (including `#!wait`) show only new numbered lines, even on completion. Esc cancels only the wait. Use the displayed `kill -- -PID` to stop the job.
 
+BH stops managed jobs on session exit. For a persistent Linux service, use `setsid -f server </dev/null >server.log 2>&1` without a trailing `&`.
+
 | Limit | Behavior |
 | --- | --- |
 | 60 seconds per foreground statement | Override with `#!bash 300sec`. On timeout or Esc, the running statement continues in the background and later statements in that block are skipped. Background jobs (including `&`) have no statement timeout and survive `/reload`. |
 | 1 MiB per statement, stdout and stderr combined | Exceeding the limit stops the block (exit 125) and keeps the first MiB. Redirect large output to a file. |
 | 400,000 bytes of combined Bash output per tool call | Above this, the result gives sizes and IDs instead of output bodies. Retrieve selected lines with `#!read`. |
 | No harness argument data for 10 seconds | Abort generation. No limit on total generation time. |
-| Highly repetitive harness arguments | Every 10 seconds, abort if the last 2,048 characters compress to less than 10% of their original byte size with DEFLATE. |
+| Highly repetitive harness arguments | Every second, abort if the last 2,048 characters compress to less than 10% of their original byte size with DEFLATE. |
 
 ## Inspect a project
 
-On the first prompt of a new session, Pi can attach `bh summary` results for source names in the prompt and the working directory. These are hidden in chat but sent to the model (up to 20,000 characters, three-second timeout per summary).
+On the first prompt of a new session, Pi sends `bh`, `bh search --help`, and `bh summary` for source names in the prompt and the working directory to the model (up to 20,000 characters total).
 
 ```bash
 bh skill
 bh summary . README.md
-bh search -20 'execute|capture' . -g '*.ts'
+bh sym ts 'execute|capture' .
+bh sym -g 'Loading' src
+bh search 'execute|capture' . -g '*.ts'
+bh search rg 'TODO'
+bh search sym 'execute' index.ts
+bh sym js -l -d 1 'expand' bin
 bh view index.ts:10-20 bash.ts:-10
 bh view index.ts 10-20 35+5 -10
 bh check npm test
@@ -60,37 +67,38 @@ bh gcheck
 git log --oneline | bh clipout 20 100
 ```
 
-- `summary` maps Ruby, Python, C, C++ and C# sources by directory. An explicitly named file can be any type. A unique file under 10,000 bytes prints in full; larger files get an approximate definition index. Ambiguous names return a file map.
+- `summary` maps TypeScript and JavaScript (including TSX and JSX), Ruby, Python, C, C++ and C# sources by directory. An explicitly named file can be any type. A unique file under 10,000 bytes prints in full; larger files get an approximate definition index. Ambiguous names return a file map.
+- `sym [*all|ts|rb|py|js|c] [-g] [-l] [-d N] PATTERN [PATH...]` currently supports TS and JS. `-d N` follows same-file dependencies to depth N (default 0; no output budget). Match declaration names by JavaScript regex and show scope, ranges and numbered source. `-g` finds enclosing functions by matching source lines; `-l` lists only. Both `sym` and `summary` use `rg --files` for directory walks.
 - `view` prints numbered lines. `35+5` starts at line 35 and prints five lines; `-10` means the last ten. Unchanged full reads can be suppressed within the session. Use `FILE:1-` to force a full read.
-- `search` uses ripgrep. Both `search` and `clipout` default to 40 lines and 200 characters per line. A negative line count for `clipout` selects the tail.
+- `search [*all|rg|sym] PATTERN [PATH...]` defaults to both modes, using ripgrep for file selection.
+  - `rg`: Print all matching lines through 100. Above that, save all results and show line and file totals, the log path and, for up to 100 files, counts per file.
+  - `sym`: Use a separate 10,000-byte budget for matching TS/JS definitions, direct dependencies, enclosing functions and deeper dependencies, in that order. Skip blocks that do not fit and avoid repeating lines. Dependencies stay within each file.
+- `clipout` defaults to 40 lines and 200 characters per line. A negative line count selects the tail.
 - `check` saves the full log, preserves exit status, and shows the last 15 lines plus up to five error/fail/panic matches on failure. `gcheck` runs `git status --short`, `git diff --stat` and `git diff --check`.
 
 ## Edit a file
 
-Use a Bash heredoc for a new file. For a patch, read the numbered source first, then pass Ruby to `edit` (also available as `bh edit`). Only run trusted input.
+Use `cat > FILE` for new files or rewrites and `sed -i` for patches.
 
 ```bash
-edit example.py <<'RB'
-delete 3..5
-insert 3, <<'PY'
-import pathlib
-import sys
-PY
-insert 8, 'timeout = 60'
-RB
+sed -i -e '3,5d' -e '8s/timeout = 30/timeout = 60/' example.py
 ```
 
-All numbers refer to the **original**, one-based lines. Deletion includes both endpoints. Insertion goes before the indicated line; an insertion inside a deleted range moves to its start. A failed DSL evaluation or validation leaves the target unchanged, not other commands in the block. The default preview shows five context lines; use `-n N` to change this or `-q` for quiet success.
+Line numbers refer to the original input within one invocation. Direct `sed -i` calls in the BH shell print a diff with five context lines to stderr on success. Deletions (`-`) use old line numbers; additions (`+`) and context use new numbers. Check the result: sed can silently skip out-of-range addresses. Unchanged files show `no changes`. Use `command sed` to skip the preview. Child scripts still use the system sed.
+
+If installed, `ed -s FILE` gets the same preview for the existing file named on the command line. Edit bottom-up as line numbers change, then save with `wq`. Writes to other paths are not tracked.
 
 ## Context budget
 
-`C13k/30k T38k/30k@8` shows estimates, not a model context limit.
+`U2k A12k T10k @6k` shows estimated user text, assistant text, tool calls/results and distance to the warning. Round up to whole k. Below 1k: `@1k<`. With cutoff off, no ETA. The 30k chat warning does not trigger compaction.
 
-- `C` counts user and assistant text, excluding thinking, images and tools. Crossing 30k triggers a warning, not compaction. Pi controls when automatic compaction runs.
-- `T` counts all tool calls and results. Set the threshold with `pi --tool-budget 15k` or `15000` (default 30,000). At the threshold, older tools are scheduled for removal from model input after ten model turns. At twice or three times the threshold, the cutoff advances and the remaining delay drops to at most five or one turn respectively. `@8` means eight turns left. Parallel calls count as one turn.
-- `/bh purge` removes all earlier tool calls and results from model input. Chat and saved output IDs remain available.
+- At 30/40/50/60/70/80/90k U+A+T, allow at most 15/10/8/5/4/3/1 turns respectively. `--tool-budget 15k` or `15000` shifts the starting threshold; the interval stays 10k. Parallel calls count once.
+- Each crossing updates the announced cutoff without extending the countdown. On expiry, purge only through the last announced boundary, keeping the final turn even if it adds more than 10k. At 90% of the model window, emergency removal overrides grace.
+- `/bh purge` removes all earlier tool calls and results from model input. Both manual and automatic cutoff preserve user text and saved output IDs. Older assistant replies over 30 lines keep the first 10 and last 20; use `#!read [chat:ID]` for the original.
 - On first launch, BH creates `~/.pi/agent/bash-harness.json` with default settings. Existing files are not overwritten.
 - Automatic compaction and plain `/compact` keep the opening message plus the latest 5k of chat and 2k of complete tool exchanges. Read older text with `#!read [chat:ID]`.
 - `/compact` with instructions still uses Pi's summary. Use `/bh compact off` to restore Pi's defaults for this session or set `"chatCompact": false` in the settings file.
 - Final review is off by default. Use `/bh review on` for this session or set `"review": true` in the settings file. Review adds a model request and may trigger further tool calls and edits.
+- `/bh afk on` or `"afk": true` marks subsequent Bash results with `[afk]` (off by default). For requests with marked results, the agent tries alternatives within existing permissions and replies with `AFK_TASK_DONE` alone only after completing and verifying the work. BH also accepts the keyword on its own first or last line. Even if it is still missing after three reminders, BH requests a tool-free review of the original requirements for missing behavior and counterexamples, especially gaps in the agent’s own tests. Passing tests alone do not establish completeness. BH restores tools to investigate suspected gaps and fix issues before a second `AFK_TASK_DONE` confirms completion. Chats without Bash are unaffected. Use `/bh afk off` to disable.
+- `/bh config` shows saved settings. `/bh config afk off` applies immediately and persists. Use `afk`, `compact`, `cutoff`, `counts` or `review` with `on` or `off`. From a shell, `bh config afk off` takes effect at startup or `/reload`. `/bh afk off` changes only the current session.
 - `/bh` shows current settings. `/bh compact`, `/bh cutoff`, `/bh counts` and `/bh review` accept `on` or `off`. `/bh reset` clears session overrides without editing the settings file.

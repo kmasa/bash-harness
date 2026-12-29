@@ -22,7 +22,10 @@ export function jobSummary(jobs: Map<string, Job>, notifications = false) {
     if (job.result && notifications && !job.notify) continue;
     const id = `[${basename(log)}]`;
     const output = job.result && !notifications ? '' : readFileSync(log, 'utf8');
-    if (job.result) {
+    if (notifications) {
+      const seconds = job.result ? Number(job.result.elapsed) : (Date.now() - job.start) / 1000;
+      rows.push(`${id} ${job.result ? `$?=${job.result.exit} ` : ''}${Math.floor(seconds)}sec`);
+    } else if (job.result) {
       rows.push(`${id} completed ${status(job.result)} ${title(job.result)}`);
     } else {
       const elapsed = ((Date.now() - job.start) / 1000).toFixed(1);
