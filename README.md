@@ -91,7 +91,7 @@ Review changed 98 of 102 patches. Partial scores rose on 7 tasks, stayed flat on
 
 ## Benchmarks
 
-BH versions: 0.6.0 development builds for Luna and Astra, 0.5.5 for Terra and Sol. Stock Pi was measured separately for Luna and Astra.
+BH versions: 0.6.0 for all four models.
 
 - Each value is the median of five runs. Bars are relative to `stock-pi` for each task and model.
 - Each model response counts as one turn, including the final answer. Parallel tool calls in the same response count as one turn.
@@ -109,13 +109,13 @@ BH versions: 0.6.0 development builds for Luna and Astra, 0.5.5 for Terra and So
 
 - Two [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) tasks, five runs per model, setup, and task.
 - Pi 1.10.0, OpenAI Responses, medium reasoning effort.
-- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261229-183007 / 20261229-204104; Astra: 20261229-161634 / 20261229-191654
+- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261229-220832 / 20261229-220832; Terra: 20261229-220832 / 20261229-220832; Sol: 20261229-220832 / 20261229-220832; Astra: 20261229-220832 / 20261229-220832
 - Both BH modes used the same prompt and execution logic. Only the input format differed.
 - Medians were calculated separately for each metric, including failed runs.
-- Elapsed time includes retries. API errors do not count as turns.
-- The original 0.5.5 batch reran 48 launches that failed before model invocation because the setup omitted `preview.bash`.
+- Elapsed time includes retry delays within a scored run. API errors do not count as turns.
+- API interruptions: reran only the 2 ungraded attempts under the same settings. Only replacements were counted; graded failures were not rerun. Luna / BH JSON / bug fix / #1; Luna / BH JSON / bug fix / #4
 - Costs are Pi estimates, not billed amounts.
-- Bug fix: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 19/20
+- Bug fix: stock Pi 19/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20
 
 </details>
 
