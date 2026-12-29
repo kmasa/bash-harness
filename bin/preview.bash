@@ -47,11 +47,12 @@ aaed() {
 # Callers supply the local array files. Keep the original stdin.
 _bh_preview() (
   set +o pipefail  # diff returns 1 for normal changes.
-  local dir i arg
+  local dir i arg created=0 lines
   dir=$(mktemp -d "$SCRATCH/preview.XXXXXXXX") || exit 1
   trap 'rm -rf -- "$dir"' EXIT
   for i in "${!files[@]}"; do
     if [[ "$1" == aaed && ! -e "${files[i]}" ]]; then
+      created=1
       : > "$dir/$i"
     else
       cp -- "${files[i]}" "$dir/$i" || exit 1
@@ -64,31 +65,59 @@ _bh_preview() (
       printf '%s: %s (no changes)\n' "$1" "$arg"
       continue
     fi
-    printf '%s: %s\n' "$1" "$arg"
+    if (( created )); then
+      lines=$(awk 'END { print NR }' < "$arg")
+      if (( lines > 10 )); then
+        printf '+%s lines\n' "$lines"
+        continue
+      fi
+    fi
+    [[ $1 == aaed ]] || printf '%s: %s\n' "$1" "$arg"
     : > "$dir/current"
-    diff -U5 -- "$dir/$i" "$arg" | awk -v current_file="$dir/current" '
-      function flush_deleted(    i) {
-        if (count > 10) print "... " count - 10 " deleted lines omitted ..."
-        for (i = (count > 10 ? count - 4 : 6); i <= count; i++) print tail[i % 5]
-        count = 0
+    local context=5
+    if [[ $1 == aaed ]]; then context=3; fi
+    diff -U"$context" -- "$dir/$i" "$arg" | awk -v editor="$1" -v current_file="$dir/current" '
+      BEGIN { compact = editor == "aaed" }
+      function flush(    i,keep) {
+        if (compact && count == added) {
+          for (i=1;i<=added;i++) print "*" plus[i] > current_file
+        } else {
+          keep = compact ? 2 : 5
+          if (count && !deleted++ && !compact) print "Deleted:"
+          for (i=1;i<=count;i++) {
+            if (i == keep+1 && count > 2*keep) {
+              print "... " count-2*keep (compact ? " lines" : " deleted lines omitted ...")
+              i = count-keep+1
+            }
+            print minus[i]
+          }
+          for (i=1;i<=added;i++) {
+            if (compact && i == 2 && added > 2) {
+              print "... " added-2 " lines" > current_file
+              i = added
+            }
+            print "+" plus[i] > current_file
+          }
+        }
+        count = added = 0
       }
-      count && !/^-/ { flush_deleted() }
+      (count || added) && !/^[-+]/ { flush() }
       NR <= 2 && /^(---|\+\+\+) / { next }
       /^@@ / {
         if (hunks++) print "--" > current_file
         old = -$2; current = +$3; next
       }
       /^-/ {
-        if (!deleted++) print "Deleted:"
-        line = "-" old++ ":" (/^-[[:space:]]*$/ ? "<blank>" : substr($0, 2))
-        if (++count <= 5) print line
-        else tail[count % 5] = line
+        minus[++count] = "-" old++ ":" (/^-[[:space:]]*$/ ? "<blank>" : substr($0, 2))
         next
       }
-      /^\+/ { print "+" current++ ":" substr($0, 2) > current_file; next }
+      /^\+/ {
+        plus[++added] = current++ ":" substr($0, 2)
+        next
+      }
       /^ / { old++; print " " current++ ":" substr($0, 2) > current_file; next }
       { print }
-      END { flush_deleted(); if (deleted) print "Current:" }
+      END { flush(); if (deleted) print (compact ? "--" : "Current:") }
     '
     cat "$dir/current"
   done >&2

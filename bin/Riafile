@@ -18,6 +18,20 @@ cmd 'config', opt: '[<args...>]' do |args| # Show saved settings or set compact/
   end
   puts JSON.pretty_generate(saved)
 end
+cmd 'quick' do # Compact first-turn command guide
+  puts <<~'GUIDE'
+    bh view FILE[:N-M]... | Run bh for all commands.
+    aaed FILE <<'EOF'
+    @@1i
+    literal text (also creates a missing file)
+    @@3,5c
+    replacement
+    EOF
+    Example for an existing file. Use only @@1i for new files. Original 1-based lines, $ = last.
+    i before, a after, c change, d delete; @@2,4m7 move, t copy, @@2x5 swap, @@2,4|CMD filter. See aaed --help.
+  GUIDE
+end
+
 cmd 'skill' do # Show the bash-harness usage guide
   puts <<~'GUIDE'
     Combine bash calls: search & read → write & verify & commit if all pass. Run independent tasks in parallel.
@@ -27,12 +41,12 @@ cmd 'skill' do # Show the bash-harness usage guide
 
     Reading: bh view FILE:1-30 FILE:4- FILE FILE:-40 (last 40), or FILE 10-20 35+5 -10. bh summary [DIR|FILE|NAME...] (directory or ambiguous name: file map; unique file: full below 10kB, otherwise definitions). Prefer bh search [all|rg|sym] PATTERN [PATH...] over rg | head.
     bh sym [ts|js] [-g] [-l] [-d N] 'name|other' [PATH...] shows declarations; -g finds enclosing functions, -l lists only, -d follows local dependencies.
-    For tests/builds/benchmarks prefer bh check COMMAND... over COMMAND 2>&1 | tail or COMMAND | tee. It saves the full log, preserves exit status and prints the last 15 lines plus, on failure, the first 5 error/fail/panic matches with context.
+    For tests/builds/benchmarks prefer bh check COMMAND... over COMMAND 2>&1 | tail or COMMAND | tee. It saves the full log, preserves exit status and is silent on success. On failure it prints the log path and the last 5 lines (39 characters each, padded and followed by |).
     Use bh gcheck for git status --short, diff --stat and diff --check. For other output pipe to bh clipout [LINES] [WIDTH] (negative lines = tail).
     Use only aaed for patches. See aaed --help.
 
-    End the last statement with & to return with a PID instead of waiting. For long checks run bh check COMMAND... & then use #!wait [002] with the returned statement ID instead of polling "$OUTPUT/002" (live or saved stdout+stderr).
-    Detached completions appear once on a subsequent harness result. #!jobs lists running and finished background jobs. #!history [substring] shows the last 40 matching completed commands (first line, case-sensitive); session index: "$OUTPUT/index.jsonl". Use #!read [ID] for output.
+    End the last statement with & to return with a PID instead of waiting. For long checks run bh check COMMAND... & then use #!wait [002] with the returned statement ID instead of polling "$bh/002" (live or saved stdout+stderr).
+    Detached completions appear once on a subsequent harness result. Running jobs report progress automatically. bh history [substring] shows the last 40 matching completed commands (first line, case-sensitive); session index: "$bh/index.jsonl". Use cat "$bh/ID" for output.
   GUIDE
 end
 
@@ -97,10 +111,18 @@ already_read = lambda do |path|
 end
 
 status = lambda do
-  if system('git', 'status', '-sb', err: File::NULL)
-    system('git', 'diff', '--stat')
+  git = begin
+    IO.popen({'LC_ALL' => 'C'}, ['git', 'status', '-sb'], err: [:child, :out], &:read)
+  rescue Errno::ENOENT
+    nil
   end
-  index = File.join(ENV['OUTPUT'], 'index.jsonl') if ENV['OUTPUT']
+  if git && $?.success?
+    print git
+    system('git', 'diff', '--stat')
+  elsif git&.start_with?('fatal: not a git repository')
+    puts 'Not a Git repository'
+  end
+  index = File.join(ENV['bh'], 'index.jsonl') if ENV['bh']
   if index && File.file?(index)
     File.readlines(index).last(5).each do |line|
       p = JSON.parse(line)
@@ -111,6 +133,16 @@ end
 
 cmd 'status' do # Show Git status, diff stats and the last five commands
   Dir.chdir(here) { status.call }
+end
+
+cmd 'history', opt: '[<pattern...>]' do |pattern| # Last 40 completed commands matching a case-sensitive substring
+  rows = File.foreach(File.join(ENV.fetch('bh'), 'index.jsonl')).filter_map do |line|
+    p = JSON.parse(line)
+    next unless p['source'].include?(pattern.join(' '))
+    reason = p['timeout'] ? ' timeout' : p['limited'] ? ' output-limit' : ''
+    "[#{p['id']}] exit=#{p['exit']} elapsed=#{p['elapsed']}s lines=#{p['lines']}#{reason} #{p['source']}"
+  end
+  puts(rows.empty? ? '(no matches)' : rows.last(40))
 end
 
 ts_file = /\.(?:[cm]?[tj]s|[tj]sx)\z/i
@@ -226,19 +258,23 @@ cmd 'view', opt: '<locations:file:any:linerange...>' do |locations| # Show numbe
   end
 end
 
-clip = lambda do |io, count, width|
+clip = lambda do |io, count, width, fixed = false|
   size = count.abs
   rows = []
   total = 0
   io.each_line do |line|
     if count.negative? || total < size
       line = line.chomp
-      rows << (line.size > width ? line[0, width-1] + '…' : line)
+      rows << if fixed
+                line[0, width-1].ljust(width-1) + '|'
+              else
+                line.size > width ? line[0, width-1] + '…' : line
+              end
       rows.shift if rows.size > size
     end
     total += 1
   end
-  omitted = "... #{total - rows.size} lines omitted" if total > rows.size
+  omitted = "... #{total - rows.size} lines omitted" if !fixed && total > rows.size
   puts omitted if omitted && count.negative?
   puts rows
   puts omitted if omitted && count.positive?
@@ -299,17 +335,16 @@ cmd 'gcheck' do # Show Git changes, diff stats and whitespace errors
   exec 'git', 'diff', '--check', chdir: here
 end
 
-cmd 'check', opt: '<COMMAND> [<ARGV...>]' do |command, argv| # Save full output and show the tail and failure context
+cmd 'check', opt: '<COMMAND> [<ARGV...>]' do |command, argv| # Save full output; show log reference and last 5 lines only on failure
   require 'tempfile'
-  log = Tempfile.create(['check-', '.log'], ENV['SCRATCH'])
-  puts "log: #{log.path}"
-  STDOUT.flush
+  id = ENV.delete('BH_CHECK_ID')
+  log = id ? File.open(File.join(ENV.fetch('bh'), id), 'w+', 0600) : Tempfile.create(['check-', '.log'], ENV['SCRATCH'])
   system([command, command], *argv, chdir: here, out: log, err: [:child, :out])
   status = $?
-  log.rewind
   unless status.success?
-    system 'rg', '-i', '-n', '-m', '5', '-C', '2', '--max-columns', '240', '--max-columns-preview', 'error|fail|panic', log.path
+    puts(id ? %Q(cat "$bh/#{id}") : "log: #{log.path}")
+    log.rewind
+    clip.call(log, -5, 40, true)
   end
-  clip.call(log, -15, 240)
   exit(status.exitstatus || 128 + status.termsig)
 end

@@ -1,0 +1,4 @@
+Write Bash directly. The first #!bash is optional; use #!bash on its own line to start another parallel block. Put directives at column one with real newlines, no fences or prose.
+#!bash: Blocks run in parallel, statements sequentially in one shell per block. Never run find /. Nonzero exit continues (use &&); timeout (60s per statement, override: #!bash 100sec) moves the current statement to background and skips the rest. 1 MiB output stops the block.
+Run 001 to repeat block 001. ${logsPrompt}
+Tool purge keeps chat and the initial bash call. When useful, leave a brief progress note in chat with key findings or output IDs.

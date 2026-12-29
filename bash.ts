@@ -1,11 +1,11 @@
 import { parse as parseShell, walk, RedirOperator } from 'sh-syntax';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { existsSync, readFileSync, statSync, truncateSync, watch } from 'node:fs';
+import { existsSync, linkSync, readFileSync, statSync, truncateSync, watch, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { constants, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Blocks } from './history.ts';
 
 export function gitPath(path: string) {
@@ -47,7 +47,7 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
   try {
     const source = lines.join('\n') + '\n';
     const bytes = Buffer.from(source);
-    let spans: { start: number; end: number }[];
+    let spans: { start: number; end: number; check?: boolean }[];
     let background: number | undefined;
     try {
       const { stmts } = await parseShell(source);
@@ -61,7 +61,8 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
             end = Math.max(end, bytes.indexOf(10, n.closePos.offset));
           }
         });
-        return { start: stmt.start, end };
+        const check = stmt.cmd?.type === 'CallExpr' && /^bh[ \t]+check[ \t]/.test(bytes.toString('utf8', stmt.start, end));
+        return { start: stmt.start, end, check };
       });
       if (spans.some((s, i) => i && s.start < spans[i - 1].end)) throw Error('overlapping shell statements');
     } catch {
@@ -72,7 +73,10 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
     // A same-line semicolon list reports its final status (e.g. false; pwd).
     spans = spans.reduce<typeof spans>((out, span) => {
       const prev = out.at(-1);
-      if (prev && bytes[prev.end - 1] === 59 && !bytes.subarray(prev.end, span.start).includes(10)) prev.end = span.end;
+      if (prev && bytes[prev.end - 1] === 59 && !bytes.subarray(prev.end, span.start).includes(10)) {
+        prev.end = span.end;
+        prev.check = false;
+      }
       else out.push(span);
       return out;
     }, []);
@@ -84,7 +88,6 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
       for (const source of commands.slice(count)) pieces.push(`[---] $ ${source}\n`);
       pieces.push('[---] aborted.\n');
     }
-    const pins = spans.map(({ end }) => /^[ \t]+#!read[ \t]*$/.test(bytes.toString("utf8", end, bytes.indexOf(10, end))));
     // Keep the shell in the foreground of its supervisor, not of the tool call.
     if (background !== undefined) bytes[background] = 32;
     const mark = `_bh_${marker.replaceAll('-', '')}`;
@@ -94,8 +97,8 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
     const limit = 1024 * 1024;
     // Windows may defer file change events until close. Bound the writer itself.
     const redirect = (id: string) => windows
-      ? `> >(exec /usr/bin/stdbuf -o0 /usr/bin/head -c ${limit + 1} >"$OUTPUT/${id}") 2>&1; _bh_sink=$!`
-      : `>"$OUTPUT/${id}" 2>&1`;
+      ? `> >(exec /usr/bin/stdbuf -o0 /usr/bin/head -c ${limit + 1} >"$bh/../output/${id}") 2>&1; _bh_sink=$!`
+      : `>"$bh/../output/${id}" 2>&1`;
     let instrumented = `exec 8>&1 9<&0 </dev/null ${redirect(ids[0])}
 ${previewFunctions}
 ${mark}() {
@@ -104,6 +107,7 @@ ${mark}() {
   local _bh_reply
   IFS= builtin read -r -u 9 _bh_reply || exit 1
   if [[ -z "$_bh_reply" ]]; then exit "$1"; fi
+  _bh_id=$_bh_reply
   if [[ "$2" != 0 ]]; then
     exec ${redirect('$_bh_reply')}
   fi
@@ -113,6 +117,7 @@ ${mark}() {
     let pos = 0;
     for (const [i, { start }] of spans.entries()) {
       instrumented += bytes.toString('utf8', pos, start) + `${mark} "$?" ${i}; `;
+      if (spans[i].check) instrumented += 'BH_CHECK_ID=$_bh_id ';
       pos = start;
     }
     await writeFile(script, instrumented + bytes.toString('utf8', pos));
@@ -120,7 +125,7 @@ ${mark}() {
     function piecesFor(records: Boundary[], code?: number, ended?: number, reason?: string): Piece[] {
       return records.map(({ cwd, start, log, size, lines }, i) => {
         const next = records[i + 1];
-        return { cwd, source: commands[i], pin: pins[i], exit: next?.previousStatus ?? code ?? 0,
+        return { cwd, source: commands[i], pin: /^cat\s/.test(commands[i]), exit: next?.previousStatus ?? code ?? 0,
           deadline: !next && code === undefined ? (start + seconds) * 1000 : undefined,
           elapsed: Math.max(0, (next?.start ?? ended ?? start) - start).toFixed(2),
           timeout: !next && reason === 'timeout' ? seconds : undefined,
@@ -133,7 +138,7 @@ ${mark}() {
       `tmp=${shellPath(join(saved.dir, 'scratch'))}`,
       `BH_READ_DIR=${shellPath(join(saved.dir, initialWords === undefined ? 'reads' : 'initial-reads'))}`,
       ...(initialWords === undefined ? [] : ['BH_INITIAL=1', `BH_SUMMARY_WORDS=${initialWords}`]),
-      `OUTPUT=${shellPath(output)}`,
+      `bh=${shellPath(join(saved.dir, 'bh'))}`,
     ], ['bash', '--noprofile', '--norc', shellPath(script)]);
     signal?.throwIfAborted();
     const records: Boundary[] = [];
@@ -180,6 +185,9 @@ ${mark}() {
         reason = 'output-limit';
         truncateSync(record.log, limit);
       }
+      // A standalone bh check already wrote its unabridged log here.
+      const full = join(saved.dir, 'bh', basename(record.log));
+      if (!existsSync(full)) linkSync(record.log, full);
       const data = readFileSync(record.log);
       record.size = data.length;
       record.lines = Number(data.length > 0 && data.at(-1) !== 10);
@@ -248,6 +256,12 @@ ${mark}() {
           const sep = pending.indexOf(':', first + 1);
           shellPid = Number(pending.slice(0, first));
           if (previous) ids.push(saved.nextId());
+          // Publish live output before releasing the shell. Checks write their own full log.
+          if (!spans[records.length].check) {
+            const log = join(output, ids[records.length]);
+            writeFileSync(log, '', { flag: 'a' });
+            linkSync(log, join(saved.dir, 'bh', ids[records.length]));
+          }
           records.push({ pid: pid!, previousStatus: Number(pending.slice(first + 1, sep)),
             cwd: pending.slice(sep + 1, -1), start: Date.now() / 1000,
             log: join(output, ids[records.length]), size: 0, lines: 0 });

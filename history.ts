@@ -1,5 +1,5 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, linkSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Job, Piece } from './bash.ts';
@@ -7,7 +7,6 @@ import { collapseCarriageReturns } from './oppi/extension/oppi.ts';
 
 type Command = Exclude<Piece, string>;
 const title = (p: Command) => (p.source ?? '').replace(/\n[\s\S]*/, ' ...').slice(0, 240);
-const status = (p: Command) => `exit=${p.exit} elapsed=${p.elapsed}s lines=${p.lines}${p.timeout ? ' timeout' : p.limited ? ' output-limit' : ''}`;
 
 export function newJobLines(job: Job, output: string) {
   const lines = collapseCarriageReturns(output).split('\n');
@@ -16,28 +15,18 @@ export function newJobLines(job: Job, output: string) {
   return lines.slice(start).map((line, i) => `${start + i + 1}:${line}`);
 }
 
-export function jobSummary(jobs: Map<string, Job>, notifications = false) {
+export function jobSummary(jobs: Map<string, Job>) {
   const rows = [];
   for (const [log, job] of jobs) {
-    if (job.result && notifications && !job.notify) continue;
+    if (job.result && !job.notify) continue;
     const id = `[${basename(log)}]`;
-    const output = job.result && !notifications ? '' : readFileSync(log, 'utf8');
-    if (notifications) {
-      const seconds = job.result ? Number(job.result.elapsed) : (Date.now() - job.start) / 1000;
-      rows.push(`${id} ${job.result ? `$?=${job.result.exit} ` : ''}${Math.floor(seconds)}sec`);
-    } else if (job.result) {
-      rows.push(`${id} completed ${status(job.result)} ${title(job.result)}`);
-    } else {
-      const elapsed = ((Date.now() - job.start) / 1000).toFixed(1);
-      const lines = output.split('\n').length - Number(!output || output.endsWith('\n'));
-      rows.push(`${id} running pid=${job.pid} elapsed=${elapsed}s lines=${lines} ${title(job.command)}`);
-    }
-    if (notifications) {
-      const fresh = newJobLines(job, output);
-      for (const line of fresh) rows.push(line);
-      job.shownLines = (job.shownLines ?? 0) + fresh.length;
-      if (job.result) job.notify = false;
-    }
+    const output = readFileSync(log, 'utf8');
+    const seconds = job.result ? Number(job.result.elapsed) : (Date.now() - job.start) / 1000;
+    rows.push(`${id} ${job.result ? `$?=${job.result.exit} ` : ''}${Math.floor(seconds)}sec`);
+    const fresh = newJobLines(job, output);
+    for (const line of fresh) rows.push(line);
+    job.shownLines = (job.shownLines ?? 0) + fresh.length;
+    if (job.result) job.notify = false;
   }
   return rows.join('\n');
 }
@@ -51,7 +40,9 @@ export class Blocks {
   constructor(dir: string) {
     this.dir = dir;
     mkdirSync(join(dir, 'output'));
+    mkdirSync(join(dir, 'bh', 'chat'), { recursive: true });
     appendFileSync(this.indexPath, '');
+    linkSync(this.indexPath, join(dir, 'bh', 'index.jsonl'));
     mkdirSync(join(dir, 'scratch'));
   }
   static async create() { return new Blocks(await mkdtemp(join(tmpdir(), 'bash-blocks-'))); }
@@ -78,12 +69,6 @@ export class Blocks {
     if (rows.length) appendFileSync(this.indexPath, rows.join('\n') + '\n');
   }
 
-  history(pattern = '') {
-    const rows = readFileSync(this.indexPath, 'utf8').split('\n').filter(Boolean)
-      .map(line => JSON.parse(line))
-      .filter(p => p.source.includes(pattern));
-    return rows.slice(-40).map(p => `[${p.id}] ${status(p)} ${p.source}`).join('\n') || '(no matches)';
-  }
   resolve(path: string) {
     const output = /^\[([0-9A-Za-z]{3,})\]$/.exec(path);
     if (output) return join(this.dir, 'output', output[1]);

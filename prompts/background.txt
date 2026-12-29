@@ -1,0 +1,2 @@
+End the last statement with & for background execution. #!wait [ID] waits. Background progress is reported automatically.
+Optional bash-harness guide: bh skill.

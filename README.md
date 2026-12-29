@@ -2,9 +2,9 @@
 
 **2 tools. Fewer turns.** Replace [Pi](https://pi.dev/)'s built-in coding tools with `bash` for commands and file edits and `media` for viewing local images. Run commands in parallel, reuse saved output, and write Bash without JSON escaping in Freeform mode.
 
-[![Terra refactoring, median turns: stock Pi 12, BH / JSON 3, BH / Freeform 2.](docs/terra.svg)](#benchmarks)
+[![Terra refactoring, median turns: stock Pi 12, BH / JSON 3, BH / Freeform 3.](docs/terra.svg)](#benchmarks)
 
-119 of 120 runs passed across stock Pi and bash-harness. [Results by model](#benchmarks)
+118 of 120 runs passed across stock Pi and bash-harness. [Results by model](#benchmarks)
 
 [日本語](README.ja.md) · [Usage guide](USAGE.md) · [AFK review and DeepSWE](#afk-mode)
 
@@ -31,6 +31,8 @@ pi install npm:bash-harness
 
 - OpenAI Responses custom tools let the model use literal line breaks and quotes.
 - Only the input format changes. Batching, parallel execution, and saved output work the same way.
+
+**Press Esc to stop waiting without stopping the work.** The running foreground statement moves to the background, and BH skips the remaining statements in that block. During `#!wait`, Esc cancels only the wait. You can work on something else, then use the ID from the automatic background update in `#!wait [002]` to resume waiting. [Checking and stopping jobs](USAGE.md#background-jobs-and-limits)
 
 **Example: adding a Python test with [`aaed`](aaed/README.md) inside Bash**
 
@@ -91,7 +93,7 @@ Review changed 98 of 102 patches. Partial scores rose on 7 tasks, stayed flat on
 
 ## Benchmarks
 
-BH versions: 0.6.0 for all four models.
+BH versions: 0.6.1 for all four models.
 
 - Each value is the median of five runs. Bars are relative to `stock-pi` for each task and model.
 - Each model response counts as one turn, including the final answer. Parallel tool calls in the same response count as one turn.
@@ -109,13 +111,12 @@ BH versions: 0.6.0 for all four models.
 
 - Two [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) tasks, five runs per model, setup, and task.
 - Pi 1.10.0, OpenAI Responses, medium reasoning effort.
-- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261229-220832 / 20261229-220832; Terra: 20261229-220832 / 20261229-220832; Sol: 20261229-220832 / 20261229-220832; Astra: 20261229-220832 / 20261229-220832
+- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261230-010315 / 20261230-010315; Terra: 20261230-010315 / 20261230-010315; Sol: 20261230-010315 / 20261230-010315; Astra: 20261230-010315 / 20261230-010315
 - Both BH modes used the same prompt and execution logic. Only the input format differed.
 - Medians were calculated separately for each metric, including failed runs.
 - Elapsed time includes retry delays within a scored run. API errors do not count as turns.
-- API interruptions: reran only the 2 ungraded attempts under the same settings. Only replacements were counted; graded failures were not rerun. Luna / BH JSON / bug fix / #1; Luna / BH JSON / bug fix / #4
 - Costs are Pi estimates, not billed amounts.
-- Bug fix: stock Pi 19/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20
+- Bug fix: stock Pi 19/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 19/20, BH / Freeform 20/20
 
 </details>
 
@@ -150,7 +151,7 @@ To run Task 2 once per setup with your own model, start Docker and export `EVAL_
 ### Automatic tool history cutoff
 
 - Independently of compaction, BH removes older tool calls and results from model input while keeping user text.
-- At automatic or manual cutoff, older assistant replies over 30 lines keep the first 10 and last 20. Use `#!read [chat:ID]` for the original.
+- At automatic or manual cutoff, older assistant replies over 30 lines keep the first 10 and last 20. Use `cat "$bh/chat/ID"` for the original.
 - `U2k A12k T10k @6k`: estimated user text, assistant text, tools and tokens until warning. `@1k<` means under 1k. The 30k chat warning does not trigger compaction.
 - At 30k U+A+T by default, the countdown starts at `@15t`. Every additional 10k updates the announced range without extending the countdown. Parallel calls count once.
 - Only the last announced range is purged, except at 90% of the model window, when BH purges immediately. Saved Bash output remains readable by ID until Pi restarts.

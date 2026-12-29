@@ -112,8 +112,9 @@ test('keep batching and AFK with V-model but no mandatory mutation test', () => 
 - Plan checks first (V-model): spec → E2E, implementation → unit tests.
 - If the latest Bash result`));
   assert.match(systemPrompt, /\[afk\].*?Keep going while work remains\..*?\n<\/rules>/);
-  assert.ok(systemPrompt.includes("Combine bash calls: search & read → write & verify & commit if all pass."));
+  assert.ok(systemPrompt.includes("Combine bash calls: search code & test > write code fix & test fix, verify & test run, commit if all pass."));
   assert.ok(systemPrompt.includes("Combine all edits to each file in ONE aaed heredoc using ORIGINAL line numbers. Separate aaed runs can shift line numbers."));
+  assert.ok(systemPrompt.includes("Use `bh check <cmd> <args...>` for tests and builds."));
   assert.ok(systemPrompt.includes("Use only aaed for patches, not Python/sed/ed."));
   assert.doesNotMatch(systemPrompt, /break it in a copy/);
 });
@@ -185,6 +186,52 @@ echo done`;
   assert.match(sent[1].content[0].text, /1:replacement/);
   assert.equal(messages[0].content[0].arguments.input, input);
 });
+test('aaed shows the full path once and separates old lines from current context', async t => {
+  const hooks = {};
+  let tool;
+  install({
+    on(key, fn) { hooks[key] = fn; },
+    registerTool(def) { tool = def; }, registerMessageRenderer() {},
+    getActiveTools: () => [], getAllTools: () => [], setActiveTools() {},
+  }, 'append');
+  await hooks.session_start();
+  t.after(() => hooks.session_shutdown());
+  const input = `cd "$SCRATCH"
+seq 3 > test_durations.py
+aaed test_durations.py <<'EOF'
+@@2c
+a
+b
+c
+d
+EOF`;
+  const result = await tool.execute('test', { input }, undefined, undefined, { cwd: process.cwd() });
+  const clipped = row => row.padEnd(24) + '|';
+  assert.ok(result.content[0].text.includes([' $ aaed test_durations.py', clipped('-2:2'), '--',
+    clipped(' 1:1'), clipped('+2:a'), '... 2 lines', clipped('+5:d'), clipped(' 6:3')].join('\n')));
+  const run = async cmd => (await tool.execute('test', { input: cmd }, undefined, undefined, { cwd: process.cwd() })).content[0].text;
+  const full = await run(`${input}\nbh view ./test_durations.py`);
+  assert.match(full, /\] \$ aaed test_durations\.py\n-2:2 {20}\|\n\[\w+\] \$ bh view /);
+  assert.match(full, /1:1\n2:a\n3:b\n4:c\n5:d\n6:3/);
+  const id = full.match(/\[(\w+)\] \$ aaed/)[1];
+  assert.match(await run(`cat "$bh/${id}"`), /\+2:a/);
+  assert.match(await run(`${input}\nbh view test_durations.py:1-2`), /\+2:a/);
+  assert.match(await run(`${input}\nbh view test_durations.py`), /\+2:a[\s\S]*unchanged, already read/);
+  const replacement = await run(`cd "$SCRATCH"
+echo abcdefghijklmnopqrstuvwxyz > target
+seq 3 >> target
+aaed target <<'EOF'
+@@2,4c
+a long replacement that must not be clipped
+second
+third
+EOF`);
+  assert.ok(replacement.endsWith(' 1:abcdefghijklmnopqrstu|\n*2:a long replacement that must not be clipped\n*3:second\n*4:third\n'));
+  assert.doesNotMatch(replacement, /^-/m);
+  const dirs = await run('true\ncd "$SCRATCH"\ntrue\n#!bash\ntrue');
+  assert.equal(dirs.split(process.cwd() + ' $ ').length, 3);
+  assert.match(dirs, /\] \$ cd .*?\n\[\w+\] .*scratch \$ true/);
+});
 test('Bash keeps both ends of large output but bh view and saved logs stay complete', async t => {
   const hooks = {};
   let tool;
@@ -199,17 +246,37 @@ test('Bash keeps both ends of large output but bh view and saved logs stay compl
   const result = await run('seq 80000');
   assert.ok(result.includes('\n1\n2\n') && result.endsWith('\n80000\n'));
   assert.ok(!result.includes('\n40000\n'));
-  assert.match(result, /chars omitted .*Full output .*"\$OUTPUT\/002"/);
-  const view = await run('bh view "$OUTPUT/002"');
+  assert.match(result, /100\n… \[Full output: cat "\$bh\/002"\]\n79901\n/);
+  assert.ok((await run('rg "^" "$bh/002"')).includes('\n40000\n'));
+  assert.ok((await run('cat "$bh/002"')).includes('\n40000\n'));
+  assert.match(await run('bh history "seq 80000"'), /\[002\] exit=0 .*lines=80000 seq 80000/);
+  assert.match(await run('{ seq 201; false; }'), /100\n… \[Full output: .*?\n102\n/);
+  assert.match(await run("printf '%16001s' x"), /Full output: .*?\n +x\n/);
+  const view = await run('bh view "$bh/002"');
   assert.ok(view.includes('\n40000:40000\n') && view.includes('\n80000:80000\n'));
-  assert.doesNotMatch(view, /chars omitted/);
+  assert.doesNotMatch(view, /Full output:/);
   const pair = await run("seq 20000\nseq 30000");
-  assert.equal(pair.match(/chars omitted/g)?.length, 2);
+  assert.equal(pair.match(/Full output:/g)?.length, 2);
   assert.ok(pair.includes("\n20000\n") && pair.includes("\n30000\n"));
-  const small = await run("seq 1800\nseq 1800");
-  assert.doesNotMatch(small, /chars omitted/);
-  const grouped = await run("seq 1800; seq 1800");
-  assert.equal(grouped.match(/chars omitted/g)?.length, 1);
+  const small = await run("seq 200\nseq 200");
+  assert.doesNotMatch(small, /Full output:/);
+  const grouped = await run("seq 200; seq 200");
+  assert.equal(grouped.match(/Full output:/g)?.length, 1);
+  const ok = await run('bh check seq 20');
+  assert.doesNotMatch(ok, /\n1\n|#!read|log:/);
+  const okId = ok.match(/\[(\w+)\] .* \$/)[1];
+  assert.match(await run(`cat "$bh/${okId}"`), /\n2\n3/);
+  for (const suffix of ['', ' &']) {
+    let failure = await run(`bh check bash -c 'seq 20; echo stderr >&2; exit 7'${suffix}`);
+    const id = failure.match(/\[(\w+)\] .* \$/)[1];
+    if (suffix) failure += await run(`#!wait [${id}]`);
+    assert.ok(failure.includes(`cat "$bh/${id}"`), failure);
+    assert.match(failure, /\$\?=7/);
+    assert.match(failure, /stderr +\|/);
+    assert.doesNotMatch(failure, /log: |15 +\|/);
+    assert.ok((await run(`tail -2 "$bh/${id}"`)).includes('20\nstderr'));
+    assert.ok((await run(`cat "$bh/${id}"`)).includes('1\n2\n3\n'));
+  }
 });
 
 test('progress frames collapse in foreground and background results, not saved logs', async t => {
@@ -230,7 +297,7 @@ test('progress frames collapse in foreground and background results, not saved l
   assert.ok(fg.endsWith("final\n"));
   assert.doesNotMatch(fg, /\r/);
   assert.ok(fg.includes(` $ ${cmd.slice(0, 20)}…\n`));
-  assert.doesNotMatch(await run(`${cmd} | cmp - "$OUTPUT/002"`), /\$\?=/);
+  assert.doesNotMatch(await run(`${cmd} | cmp - "$bh/002"`), /\$\?=/);
   assert.match(await run("sleep 1"), /\n\[\w+\] [1-9]\d*sec\n$/);
   assert.match(await run('false'), /\$\?=1(?: \d+sec)?\n/);
   const bg = await run(`${cmd} &`);
@@ -264,11 +331,11 @@ test('reload keeps running jobs, scratch files and saved output IDs', { timeout:
   await first.stop('reload');
   const next = await start('reload');
   t.after(() => next.stop('quit'));
-  assert.match(await next.run('#!jobs'), new RegExp(`\\[${id}\\] running`));
+  assert.ok((await next.run(':')).includes(`[background]\n[${id}] `));
   await next.run('touch "$tmp/go"');
   await next.run(`#!wait [${id}]`);
-  assert.match(await next.run(`#!read [${id}]`), /finished/);
-  assert.match(await next.run('#!read [002]'), /before/);
+  assert.match(await next.run(`cat "$bh/${id}"`), /finished/);
+  assert.match(await next.run('cat "$bh/002"'), /before/);
 });
 test('aborting #!wait leaves the job available for another wait', { timeout: 5000 }, async t => {
   const hooks = {};
@@ -287,7 +354,7 @@ test('aborting #!wait leaves the job available for another wait', { timeout: 500
   const wait = run(`#!wait [${id}]`, controller.signal);
   setImmediate(() => controller.abort());
   await assert.rejects(wait, { name: 'AbortError' });
-  assert.match((await run('#!jobs')).content[0].text, /running pid=/);
+  assert.ok((await run(':')).content[0].text.includes(`[background]\n[${id}] `));
   await run('touch "$tmp/go"');
   assert.doesNotMatch((await run(`#!wait [${id}]`)).content[0].text, /\$\?=/);
 });
@@ -355,7 +422,7 @@ test('completed call cancels both checks', t => {
   assert.equal(count(), 0);
 });
 
-test('user prompt includes pending BG output as a purgeable jobs call', { timeout: 5000 }, async t => {
+test('user prompt includes pending BG output as a purgeable no-op Bash call', { timeout: 5000 }, async t => {
   const hooks = {};
   let tool;
   install({
@@ -379,7 +446,7 @@ test('user prompt includes pending BG output as a purgeable jobs call', { timeou
   const context = async () => (await hooks.context[0]({ messages }, ctx)).messages;
   const result = await context();
   assert.deepEqual(result.map(m => m.role), ['user', 'assistant', 'toolResult']);
-  assert.equal(result[1].content[0].arguments.input, '#!jobs');
+  assert.equal(result[1].content[0].arguments.input, ': # background');
   assert.equal(result[1].content[0].id, result[2].toolCallId);
   assert.equal(result[2].content[0].text, message.content);
   await run('touch "$tmp/go"');
@@ -445,12 +512,13 @@ test('initial harness transcript stays visible and pinned; purge takes one statu
   t.after(() => hooks.session_shutdown[0]());
   const { message } = await hooks.before_agent_start[0]({ prompt: 'benchmark/report.py' }, ctx);
   assert.equal(message.display, true);
-  assert.match(message.content, /bh status/);
+  assert.match(message.content, /bh quick\nbh view/);
+  assert.doesNotMatch(message.content, /bh (search|check|gcheck)\b/);
   assert.match(message.content, /== benchmark\/report.py/);
-  assert.match(message.content, /bh search --help/);
-  assert.match(message.content, /aaed --help\naaed - AI Agent Editor/);
+  assert.match(message.content, /aaed FILE <<'EOF'\n@@1i/);
+  assert.doesNotMatch(message.content, /aaed - AI Agent Editor/);
   assert.match(message.content, /^#!bash \[001\]\n/);
-  assert.match(message.content, /\[006\] .* \$ bh summary\n/);
+  assert.match(message.content, /\[004\] \$ bh summary\n/);
   assert.ok(render(message, { expanded: false }));
   const messages = [{ role: 'user', content: 'benchmark/report.py', timestamp: 1 },
     { ...message, role: 'custom', timestamp: 2 }];
@@ -459,7 +527,7 @@ test('initial harness transcript stays visible and pinned; purge takes one statu
   assert.deepEqual(first.map(m => m.role), ['user', 'assistant', 'toolResult']);
   assert.deepEqual(first[0], messages[0]);
   assert.equal(first[1].content[0].id, first[2].toolCallId);
-  assert.match(first[1].content[0].arguments.input, /^#!bash\nbh\n/);
+  assert.match(first[1].content[0].arguments.input, /^#!bash\nbh quick\n/);
   assert.equal(first[1].content[0].name, 'bash');
   const run = cmd => tool.execute('test', { input: cmd }, undefined, undefined, ctx);
   await run('echo before-purge');
@@ -475,8 +543,10 @@ test('initial harness transcript stays visible and pinned; purge takes one statu
   const answer = { role: "assistant", content: [{ type: "text", text: body }], timestamp: 5 };
   ctx.sessionManager.getBranch = () => [{ type: "message", id: "abc123", message: answer }];
   messages.push(structuredClone(answer), { role: "custom", customType: "tool-purge", timestamp: 6 });
-  assert.match((await context())[3].content[0].text, /line 10\n… .*#!read \[chat:abc123\]\nline 12/);
-  assert.match((await run("#!read [chat:abc123] 11-11")).content[0].text, /line 11/);
+  assert.match((await context())[3].content[0].text, /line 10\n… .*cat "\$bh\/chat\/abc123"\nline 12/);
+  assert.ok((await run('cat "$bh/chat/abc123"')).content[0].text.includes(body));
+  ctx.sessionManager.getBranch = () => [];
+  assert.match((await run('test ! -e "$bh/chat/abc123" && echo gone')).content[0].text, /\ngone\n/);
 });
 
 test('long user input is auto-read once in context and expires with manual or automatic purge', async t => {
@@ -498,9 +568,9 @@ test('long user input is auto-read once in context and expires with manual or au
   const context = async (...rest) => (await hooks.context[0]({ messages: [structuredClone(user), ...rest] }, ctx)).messages;
   const first = await context();
   assert.deepEqual(first.map(m => m.role), ['user', 'assistant', 'toolResult']);
-  assert.match(first[0].content[0].text, /row 100\n… .*#!read \[chat:abc123\].*\nrow 102/);
+  assert.match(first[0].content[0].text, /row 100\n… .*cat "\$bh\/chat\/abc123".*\nrow 102/);
   assert.deepEqual(first[0].content[1], image);
-  assert.equal(first[1].content[0].arguments.input, '#!read [chat:abc123]');
+  assert.equal(first[1].content[0].arguments.input, 'cat "$bh/chat/abc123"');
   assert.equal(first[1].content[0].id, first[2].toolCallId);
   assert.equal(first[2].content[0].text, text);
   assert.deepEqual(await context(), first);
@@ -511,7 +581,7 @@ test('long user input is auto-read once in context and expires with manual or au
     assert.ok(!after.some(m => m.role === 'toolResult'));
     assert.match(status['tool-budget'], /^T0k/);
   }
-  const read = await tool.execute('test', { input: '#!read [chat:abc123] 101-101' }, undefined, undefined, ctx);
+  const read = await tool.execute('test', { input: 'cat "$bh/chat/abc123"' }, undefined, undefined, ctx);
   assert.match(read.content[0].text, /row 101/);
   user.content = 'x'.repeat(104000);
   assert.equal((await context())[2].content[0].text, user.content);

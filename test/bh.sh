@@ -15,6 +15,13 @@ seq 6 > sample
 printf '日本語\n' > utf8
 [[ $(LC_ALL=C bh view utf8 sample) == *'1:日本語'*'6:6'* ]]
 [[ $(bh summary) == *'PATH: '*'rg '*'| missing:'* ]]
+[[ $(bh summary) == *'Not a Git repository'* ]]
+(
+  git init -q repo
+  cd repo
+  touch untracked
+  [[ $(bh summary) == *'## '*'?? untracked'* ]]
+)
 (
   mkdir no-rg
   for tool in bash dirname ruby; do ln -s "$(command -v "$tool")" "no-rg/$tool"; done
@@ -31,7 +38,8 @@ for cmd in skill status summary sym view clipout search gcheck check; do
   help=$(bh "$cmd" --help)
   [[ $help == "source: bh --source $cmd"$'\n'"$cmd"* ]]
 done
-[[ $(bh check printf '%s' --help) == *$'\n--help' ]]
+bh check printf '%s' --help > summary 2>&1
+[[ ! -s summary && $(cat check-*.log) == --help ]]
 [[ $(bh view sample:2-3 sample:-1) == $'== sample (6lines, 2-3) ==\n2:2\n3:3\n== sample (6lines, -1) ==\n6:6' ]]
 [[ $(printf 'abc\n' | bh clipout) == abc ]]
 [[ $(bh search '2|3' sample) == $'2:2\n3:3' ]]
@@ -48,9 +56,13 @@ out=$(bh search rg hit many)
 [[ $out == 'rg: 101 matching lines in 101 files'* && $(wc -l <<< "$out") == 2 ]]
 [[ $(wc -l < "$(awk '/^log: / { print $2 }' <<< "$out")") == 101 ]]
 [[ $(printf 'a\nあいうえ\n' | bh clipout -1 3) == $'... 1 lines omitted\nあい…' ]]
-bh check bash -c 'seq 40; echo error >&2; exit 7' > summary && exit 1 || [[ $? == 7 ]]
-grep -q error summary
-[[ $(wc -l < "$(awk '/^log: / { print $2 }' summary)") == 41 ]]
+bh check seq 40 > summary 2>&1
+[[ ! -s summary ]]
+diff -u <(seq 40) <(cat "$(grep -l '^40$' check-*.log)")
+long=error-0123456789012345678901234567890123456789
+bh check bash -c 'seq 40; echo "$1" >&2; exit 7' _ "$long" > summary && exit 1 || [[ $? == 7 ]]
+diff -u <(printf '%-39.39s|\n' 37 38 39 40 "$long") <(tail -n +2 summary)
+diff -u <(seq 40; echo "$long") "$(awk '/^log: / { print $2 }' summary)"
 git init -q
 printf 'hidden.ts\n' > .ignore
 printf 'ignored.tsx\n' > .gitignore

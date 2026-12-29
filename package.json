@@ -1,6 +1,6 @@
 {
   "name": "bash-harness",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "2 tools. Fewer turns. A Pi extension with bash for commands and file edits and media for viewing local images. Write Bash directly in Freeform mode.",
   "license": "MIT",
   "author": "kmasa",
@@ -11,12 +11,12 @@
   },
   "files": [
     "index.ts",
+    "prompts/*.txt",
     "bash.ts",
     "chat-compact.ts",
     "oppi/",
     "history.ts",
     "protocol.ts",
-    "read.ts",
     "tool-budget.ts",
     "tui.ts",
     "install.mjs",

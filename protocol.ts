@@ -15,7 +15,7 @@ function isIncompleteShell(lines: string[]) {
 }
 
 export function parse(raw: string, split = false) {
-  const blocks: { mode: string; pattern?: string; wait?: string; quiet?: boolean; marker?: string; lines: string[]; seconds?: number; read?: { path: string; first: number; last: number } }[] = [];
+  const blocks: { mode: string; wait?: string; quiet?: boolean; marker?: string; lines: string[]; seconds?: number }[] = [];
   let fence = '';
   for (const line of raw.split(/\r?\n/)) {
     const previous = blocks.at(-1);
@@ -28,21 +28,9 @@ export function parse(raw: string, split = false) {
       blocks.push({ mode: 'bash', marker: line, quiet: bash[1] === 'exec', lines: [], seconds: Number(bash[2] ?? 60) });
       continue;
     }
-    const listing = !fence && /^#!(jobs|history)(?: (.+))?$/.exec(line);
-    if (listing && (listing[1] === 'history' || !listing[2])) {
-      blocks.push({ mode: listing[1], marker: line, pattern: listing[2], lines: [] });
-      continue;
-    }
     const wait = !fence && /^#!wait (\[[0-9A-Za-z]{3,}\])$/.exec(line);
     if (wait) {
       blocks.push({ mode: 'wait', lines: [], wait: wait[1] });
-      continue;
-    }
-    const read = !fence && /^#!read (.+?)(?: ([1-9]\d*)(?:-([1-9]\d*))?)?$/.exec(line);
-    if (read) {
-      const first = Number(read[2] ?? 1);
-      const last = read[2] ? Number(read[3] ?? first) : Infinity;
-      blocks.push({ mode: 'read', lines: [], read: { path: read[1], first, last } });
       continue;
     }
     if (!fence && blocks.at(-1)?.mode === 'confirm' && line === '#!stop') {
@@ -57,10 +45,6 @@ export function parse(raw: string, split = false) {
     if (!fence && !m && blocks.at(-1)?.mode !== 'bash' && /^.+#!bash$/.test(line)) {
       blocks.push({ mode: 'confirm', marker: line, lines: [] });
       continue;
-    }
-    if (blocks.at(-1)?.read) {
-      if (!m) continue;
-      blocks.push({ mode: 'text', lines: [] });
     }
     if (!blocks.length) blocks.push({ mode: 'text', lines: [] });
     const current = blocks.at(-1)!;

@@ -30,7 +30,7 @@ export function toolBudget(messages: AgentMessage[], limit: number,
         e.message.timestamp === m.timestamp &&
         e.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n') === body);
       if (!entry) continue;
-      const link = `… ${lines.length - 30} lines omitted. #!read [chat:${entry.id}]`;
+      const link = `… ${lines.length - 30} lines omitted. cat "$bh/chat/${entry.id}"`;
       const text = [...lines.slice(0, 10), link, ...lines.slice(-20)].join('\n');
       const preview = { ...m, content: [{ type: 'text' as const, text }] };
       assistant += estimate(preview) - estimate({ ...m, content });
@@ -113,7 +113,7 @@ export function toolBudget(messages: AgentMessage[], limit: number,
   }
   if (ids.length) kept.push({
     role: 'custom', customType: 'tool-refs', display: false, timestamp: messages[cutoff - 1].timestamp,
-    content: `Previous harness outputs (#!read): ${ids.join(' ')}`,
+    content: `Previous harness outputs (cat "$bh/ID"): ${ids.join(' ')}`,
   });
   const boundaryIndex = kept.length;
   kept.push(...messages.slice(cutoff));

@@ -29,7 +29,7 @@ test('purge clips only older long answers, with readable originals and updated c
   const messages = branch.map(e => e.message);
   const estimate = m => m.content.map(b => b.text ?? '').join('\n').length;
   const budget = ms => toolBudget(ms, 2, estimate, new Map(), undefined, () => branch);
-  const preview = [...lines.slice(0, 10), '… 5 lines omitted. #!read [chat:long]', ...lines.slice(-20)].join('\n');
+  const preview = [...lines.slice(0, 10), '… 5 lines omitted. cat "$bh/chat/long"', ...lines.slice(-20)].join('\n');
   const result = budget(messages);
   assert.deepEqual(result.messages, [messages[0], messages[1], { ...messages[2], content: [text(preview)] }, messages[4]]);
   assert.equal(result.assistant, estimate(messages[1]) + preview.length + body.length);
@@ -37,7 +37,7 @@ test('purge clips only older long answers, with readable originals and updated c
   assert.equal(readChat(branch, 'long', 1, Infinity), body);
   const again = budget([...messages, { role: 'custom', customType: 'tool-purge' }]);
   assert.deepEqual(again.messages[2], result.messages[2]);
-  assert.match(again.messages[3].content[0].text, /chat:recent/);
+  assert.match(again.messages[3].content[0].text, /chat\/recent/);
 });
 test('combined budget updates the announced boundary but preserves the final turn', () => {
   const messages = [{ role: 'user', content: 'u'.repeat(2000) }, { role: 'assistant', content: [text('a'.repeat(12000))] }];

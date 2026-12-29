@@ -1,9 +1,10 @@
+import { readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { reviewAck } from './tool-budget.ts';
 
 export const chatLimit = 30_000;
-export const chatRef = /^\[chat:([\w-]+)\]$/;
 
 function chat(entry: SessionEntry) {
   if (entry.type !== 'message') return;
@@ -15,11 +16,25 @@ function chat(entry: SessionEntry) {
   if (content.some(b => b.text)) return { ...m, content };
 }
 
+function chatText(entry: SessionEntry) {
+  const m = chat(entry);
+  if (m) return typeof m.content === 'string' ? m.content : m.content.map(b => b.text).join('\n');
+}
+
+export function syncChat(dir: string, branch: SessionEntry[]) {
+  const stale = new Set(readdirSync(dir));
+  for (const entry of branch) {
+    if (!entry.id || !/^[\w-]+$/.test(entry.id) || stale.delete(entry.id)) continue;
+    const text = chatText(entry);
+    if (text) writeFileSync(join(dir, entry.id), text, { mode: 0o600, flag: 'wx' });
+  }
+  for (const id of stale) unlinkSync(join(dir, id));
+}
+
 export function readChat(branch: SessionEntry[], id: string, first: number, last: number) {
   const entry = branch.find(e => e.id === id);
-  const m = entry && chat(entry);
-  if (!m) return 'read error: chat message not found';
-  const text = typeof m.content === 'string' ? m.content : m.content.map(b => b.text).join('\n');
+  const text = entry && chatText(entry);
+  if (!text) return 'read error: chat message not found';
   if (last < first) return 'read error: range end precedes start';
   const lines = text.split('\n');
   return first > lines.length ? 'read error: requested range is past EOF' : lines.slice(first - 1, last).join('\n');
@@ -90,9 +105,9 @@ export function compactChat(branch: SessionEntry[], estimate: (m: AgentMessage) 
   }
   const summary = [
     prior,
-    'Tool history cut. Earlier Bash output: #!history or #!read [ID].',
+    'Tool history cut. Earlier Bash output: bh history or cat "$bh/ID".',
     outputs.length ? `Bash outputs: ${outputs.join(' ')}` : '',
-    ...index.length ? ['Archived chat in order (use #!read [chat:ID] or #!read [chat:ID] 1-10):', ...index] : [],
+    ...index.length ? ['Archived chat in order (cat "$bh/chat/ID"):', ...index] : [],
   ].filter(Boolean).join('\n');
   return { summary, details };
 }
