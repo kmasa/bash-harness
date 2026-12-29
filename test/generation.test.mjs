@@ -30,31 +30,44 @@ test('retry unmatched tool_call tags once per task, not normal answers or tool u
   assert.equal(settle('<tool_call>\n<function=bash>').continue, true);
 });
 
-test('afk requires Bash, retries three times and reports once without tools after AFK_TASK_DONE', async t => {
+for (const startup of [false, true]) test(`AFK startup=${startup}: pin once, retry and review after Bash`, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'bh-long-'));
   t.after(() => rmSync(dir, { recursive: true }));
   t.mock.property(process, 'env', { ...process.env, PI_CODING_AGENT_DIR: dir });
-  writeFileSync(join(dir, 'bash-harness.json'), '{"afk":true,"toolCutoff":false}');
+  writeFileSync(join(dir, 'bash-harness.json'), JSON.stringify({ afk: startup, toolCutoff: false }));
   const hooks = {};
   harness({
     on(key, fn) { hooks[key] = fn; }, registerTool() {}, registerMessageRenderer() {},
     registerCommand(_, command) { hooks.command = command; }, registerFlag() {}, registerMarkdownTransformer(fn) { hooks.render = fn; },
+    getFlag() {},
     getActiveTools: () => [], getAllTools: () => [], setActiveTools() {},
   });
   const stop = text => hooks.agent_before_settle({
     outcome: 'completed', entries: [],
     context: { contextMessages: [{ role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text }] }] },
   });
-  const bash = () => hooks.tool_result({ toolName: 'bash', content: [{ type: 'text', text: 'ok' }] });
+  const bash = (toolCallId = 'id') => hooks.tool_result({ toolCallId, toolName: 'bash', content: [{ type: 'text', text: 'ok' }] });
   const toggle = value => hooks.command.handler(`afk ${value}`, { ui: { notify() {} } });
   const prompt = () => hooks.before_agent_start({ systemPrompt: '' }).systemPrompt;
   const initial = prompt();
-  assert.match(initial, /<rules>\n- If .*?\[afk\].*?ONLY the system completion keyword AFK_TASK_DONE \(uppercase.*?\n<\/rules>/);
+  if (startup) assert.match(initial, /<rules>\n- If .*?\[afk\].*?ONLY the system completion keyword AFK_TASK_DONE \(uppercase.*?\n<\/rules>/);
+  else assert.doesNotMatch(initial, /AFK_TASK_DONE/);
+  const project = async (messages = []) => (await hooks.context({ messages }, {})).messages;
+  assert.deepEqual(await project(), []);
+  await toggle('on');
+  assert.equal(prompt(), initial);
   assert.equal(stop('chat'), undefined);
   assert.equal(hooks.render('AFK_TASK_DONE', {}), 'AFK_TASK_DONE');
   assert.equal(bash().content[0].text, 'ok\n[afk]');
+  bash('next');
+  const results = ['id', 'next'].map(toolCallId => ({ role: 'toolResult', toolCallId, timestamp: 0 }));
+  const pinned = await project();
+  assert.equal(pinned.length, startup ? 0 : 1);
+  if (!startup) assert.match(pinned[0].content, /ONLY the system completion keyword AFK_TASK_DONE/);
+  assert.deepEqual(await project(results), [...results, ...pinned]);
   await toggle('off');
   assert.equal(bash().content[0].text, 'ok\n[afk off]');
+  assert.deepEqual(await project(), []);
   assert.equal(bash(), undefined);
   assert.equal(stop('normal'), undefined);
   assert.equal(prompt(), initial);
@@ -73,6 +86,7 @@ test('afk requires Bash, retries three times and reports once without tools afte
   assert.match(stop('review').entries[0].content, /AFK_TASK_DONE again/);
   assert.equal(stop('still missing'), undefined);
   hooks.agent_settled();
+  assert.deepEqual(await project(), []);
   assert.equal(stop('chat'), undefined);
   bash();
   const retry = stop('Now let me write the test:');
@@ -110,11 +124,15 @@ test('keep batching and AFK with V-model but no mandatory mutation test', () => 
   assert.ok(systemPrompt.includes(`<rules>
 - Be concise in your responses
 - Plan checks first (V-model): spec → E2E, implementation → unit tests.
-- If the latest Bash result`));
-  assert.match(systemPrompt, /\[afk\].*?Keep going while work remains\..*?\n<\/rules>/);
+</rules>`));
+  assert.doesNotMatch(systemPrompt, /\[afk\]/);
+  assert.match(systemPrompt, /3s\/statement/);
+  assert.match(systemPrompt, /check its log and code for hangs or infinite loops before using #!wait/);
+  assert.match(systemPrompt, /#\^3 erases three/);
   assert.ok(systemPrompt.includes("Combine bash calls: search code & test > write code fix & test fix, verify & test run, commit if all pass."));
   assert.ok(systemPrompt.includes("Combine all edits to each file in ONE aaed heredoc using ORIGINAL line numbers. Separate aaed runs can shift line numbers."));
-  assert.ok(systemPrompt.includes("Use `bh check <cmd> <args...>` for tests and builds."));
+  assert.doesNotMatch(systemPrompt, /Use `bh check/);
+  assert.match(systemPrompt, /ONE Bash tool call to create and edit ALL files with aaed/);
   assert.ok(systemPrompt.includes("Use only aaed for patches, not Python/sed/ed."));
   assert.doesNotMatch(systemPrompt, /break it in a copy/);
 });
@@ -217,6 +235,10 @@ EOF`;
   assert.match(await run(`cat "$bh/${id}"`), /\+2:a/);
   assert.match(await run(`${input}\nbh view test_durations.py:1-2`), /\+2:a/);
   assert.match(await run(`${input}\nbh view test_durations.py`), /\+2:a[\s\S]*unchanged, already read/);
+  const corrected = await run("cd \"$tmp\"\ncat <<'EOF' > corrected\none\nEOF\ntouch unwanted\n#^2\ntwo\nEOF\ncat corrected && test ! -e unwanted && echo clean");
+  assert.match(corrected, /one\ntwo\nclean/);
+  await assert.rejects(run('touch "$tmp/unwanted"\n#^2'), /Cannot rewind/);
+  assert.match(await run('test ! -e "$tmp/unwanted" && echo clean'), /\nclean/);
   const replacement = await run(`cd "$SCRATCH"
 echo abcdefghijklmnopqrstuvwxyz > target
 seq 3 >> target
@@ -264,6 +286,7 @@ test('Bash keeps both ends of large output but bh view and saved logs stay compl
   assert.equal(grouped.match(/Full output:/g)?.length, 1);
   const ok = await run('bh check seq 20');
   assert.doesNotMatch(ok, /\n1\n|#!read|log:/);
+  assert.match(ok, /^success$/m);
   const okId = ok.match(/\[(\w+)\] .* \$/)[1];
   assert.match(await run(`cat "$bh/${okId}"`), /\n2\n3/);
   for (const suffix of ['', ' &']) {
@@ -315,22 +338,33 @@ test('reload keeps running jobs, scratch files and saved output IDs', { timeout:
     let tool;
     install({
       on(key, fn) { hooks[key] = fn; },
+      getSettings: () => ({}),
       registerTool(def) { tool = def; }, registerMessageRenderer() {},
       getActiveTools: () => [], getAllTools: () => [], setActiveTools() {},
     }, 'append');
     await hooks.session_start({ reason }, ctx);
     return {
       run: async input => (await tool.execute('test', { input }, undefined, undefined, ctx)).content[0].text,
+      async user(excludeFromContext) {
+        const command = 'cat "$bh/002"';
+        const { operations } = hooks.user_bash({ command, excludeFromContext }, ctx);
+        let output = '';
+        const { exitCode } = await operations.exec(command, ctx.cwd, { onData: data => { output += data; } });
+        assert.equal(exitCode, 0);
+        return output;
+      },
       stop: reason => hooks.session_shutdown({ reason }, ctx),
     };
   }
   const first = await start('startup');
   await first.run('echo before');
+  assert.equal(await first.user(false), 'before\n');
   const bg = await first.run('{ while [ ! -f "$tmp/go" ]; do sleep .02; done; echo finished; } &');
   const id = bg.match(/\[(\w+)\] pid=/)[1];
   await first.stop('reload');
   const next = await start('reload');
   t.after(() => next.stop('quit'));
+  assert.equal(await next.user(true), 'before\n');
   assert.ok((await next.run(':')).includes(`[background]\n[${id}] `));
   await next.run('touch "$tmp/go"');
   await next.run(`#!wait [${id}]`);
@@ -543,7 +577,7 @@ test('initial harness transcript stays visible and pinned; purge takes one statu
   const answer = { role: "assistant", content: [{ type: "text", text: body }], timestamp: 5 };
   ctx.sessionManager.getBranch = () => [{ type: "message", id: "abc123", message: answer }];
   messages.push(structuredClone(answer), { role: "custom", customType: "tool-purge", timestamp: 6 });
-  assert.match((await context())[3].content[0].text, /line 10\n… .*cat "\$bh\/chat\/abc123"\nline 12/);
+  assert.match((await context())[3].content[0].text, /line 3\n… .*cat "\$bh\/chat\/abc123"\nline 27/);
   assert.ok((await run('cat "$bh/chat/abc123"')).content[0].text.includes(body));
   ctx.sessionManager.getBranch = () => [];
   assert.match((await run('test ! -e "$bh/chat/abc123" && echo gone')).content[0].text, /\ngone\n/);
@@ -589,4 +623,108 @@ test('long user input is auto-read once in context and expires with manual or au
   assert.match(status['tool-budget'], /^T27k/);
   branch.push({ type: 'compaction' });
   assert.equal((await context()).length, 1);
+});
+
+test('shared memo: opt in, Bash and editor changes, purge, resume', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bh-memo-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  t.mock.property(process, 'env', { ...process.env, PI_CODING_AGENT_DIR: dir, HERDR_PANE_ID: '' });
+  const file = join(dir, 'test.md');
+  const hooks = {}, messages = [], tools = {};
+  const ctx = { cwd: dir, ui: { setStatus() {}, notify() {} }, waitForIdle() {},
+    sessionManager: { getSessionId: () => 'memo-reload', getSessionFile: () => join(dir, 'test.jsonl'), getBranch: () => messages.map(m => m.role === "user" ? { type: "message", message: m } : ({ ...m, type: "custom_message" })),
+      buildSessionProjection: () => ({ messages }) } };
+  harness({
+    on(key, fn) {
+      if (key !== 'before_agent_start' || !hooks[key]) hooks[key] = fn;
+    },
+    registerTool(def) { tools[def.name] = def; },
+    registerCommand(_, command) { hooks.command = command; }, registerFlag() {},
+    registerMessageRenderer() {}, registerMarkdownTransformer() {},
+    getActiveTools: () => [], getAllTools: () => [], setActiveTools() {}, getFlag: () => '30000',
+    sendMessage(m) { messages.push({ ...m, role: 'custom', timestamp: Date.now() }); },
+  });
+  await hooks.session_start({}, ctx);
+  t.after(() => hooks.session_shutdown({}, ctx));
+  const context = async () => (await hooks.context({ messages: [...messages] }, ctx)).messages
+    .filter(m => m.customType === 'bh-memo').map(m => m.content);
+  const run = async input => {
+    const result = await tools.bash.execute('test', { input }, undefined, undefined, ctx);
+    const changed = hooks.tool_result({ ...result, toolName: 'bash' }, ctx);
+    return (changed ?? result).content[0].text;
+  };
+  assert.deepEqual(await context(), []);
+  await hooks.command.handler('memo', ctx);
+  const initial = await context();
+  assert.match(initial[0], /Shared memo: \$bh\/memo/);
+  writeFileSync(file, 'one\ntwo\nthree\n');
+  assert.match(await run('cat "$bh/memo"'), /one\ntwo\nthree[\s\S]*\[memo\]\n\+1:one\n\+2:two\n\+3:three/);
+  assert.doesNotMatch(await run('true'), /\[memo\]/);
+  assert.match(await run('aaed "$bh/memo" <<\'EOF\'\n@@2c\nchanged\nEOF'), /\[memo\]\n-2:two\n\+2:changed/);
+  assert.equal(readFileSync(file, 'utf8'), 'one\nchanged\nthree\n');
+  assert.deepEqual(await context(), initial);
+  await hooks.command.handler('purge', ctx);
+  const after = await context();
+  assert.equal(after.length, 1);
+  assert.match(after[0], /1:one\n2:changed\n3:three/);
+  await hooks.session_shutdown({}, ctx);
+  writeFileSync(file, 'resumed\n');
+  await hooks.session_start({ reason: 'resume' }, ctx);
+  assert.match((await context())[0], /1:resumed/);
+  assert.match(await run('cat "$bh/memo"'), /\nresumed/);
+  messages.push({ role: 'user', content: 'hello', timestamp: Date.now() });
+  const send = () => hooks.before_agent_start({ messageType: 'user', prompt: 'hello' }, ctx);
+  writeFileSync(file, 'resumed\nnew\n');
+  assert.equal((await send()).message.content, '[memo]\n+2:new');
+  assert.equal(await send(), undefined);
+  assert.doesNotMatch(await run('true'), /\[memo\]/);
+  const pinned = await context();
+  await hooks.session_shutdown({ reason: 'reload' }, ctx);
+  await hooks.session_start({ reason: 'reload' }, ctx);
+  assert.equal(await send(), undefined);
+  assert.deepEqual(await context(), pinned);
+  await hooks.session_shutdown({ reason: 'reload' }, ctx);
+  writeFileSync(file, 'resumed\nnew\nwhile reloading\n');
+  await hooks.session_start({ reason: 'reload' }, ctx);
+  assert.equal((await send()).message.content, '[memo]\n+3:while reloading');
+  assert.doesNotMatch(await run('true'), /\[memo\]/);
+});
+
+test('final report opens saved output only in the TUI, without executing answer text', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'bh-report-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  t.mock.property(process, 'env', { ...process.env, PI_CODING_AGENT_DIR: dir });
+  const hooks = {}, tools = {};
+  harness({
+    on(key, fn) { hooks[key] = fn; }, registerTool(def) { tools[def.name] = def; },
+    registerCommand(_, command) { hooks.command = command; }, registerFlag() {},
+    registerMessageRenderer() {}, registerMarkdownTransformer(fn) { hooks.markdown = fn; },
+    getActiveTools: () => [], getAllTools: () => [], setActiveTools() {}, getFlag: () => '30000',
+  });
+  const answer = { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'done\n#!bash report N' }] };
+  const opened = Promise.withResolvers();
+  let count = 0, closed = false;
+  const ctx = { cwd: dir, hasUI: true, sessionManager: { buildSessionProjection: () => ({ messages: [answer] }) },
+    ui: { setStatus() {}, custom(factory, options) {
+      count++;
+      assert.equal(options.overlay, true);
+      opened.resolve(factory({ terminal: { rows: 6 }, requestRender() {} }, { fg: (_, s) => s }, {}, () => { closed = true; }));
+    } } };
+  await hooks.session_start({}, ctx);
+  t.after(() => hooks.session_shutdown({}, ctx));
+  writeFileSync(join(dir, 'input'), '+visible only here\n2\n3\n4\n5\n6\n');
+  const result = await tools.bash.execute('test', { input: 'cat input > "$bh/report-N"' }, undefined, undefined, ctx);
+  assert.doesNotMatch(JSON.stringify(result), /visible only here/);
+  assert.equal(hooks.markdown(answer.content[0].text, {}), 'done\n`/bh report N`');
+  hooks.agent_settled({ aborted: false }, ctx);
+  const overlay = await opened.promise;
+  assert.equal(overlay.render(80)[1], '+visible only here');
+  overlay.handleInput('j');
+  assert.equal(overlay.render(80)[1], '2');
+  overlay.handleInput('q');
+  assert.ok(closed);
+  answer.content[0].text = '#!bash report N\nother text';
+  hooks.agent_settled({ aborted: false }, ctx);
+  await hooks.command.handler('report N', ctx);
+  assert.equal(count, 2);
 });

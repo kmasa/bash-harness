@@ -41,7 +41,7 @@ cmd 'skill' do # Show the bash-harness usage guide
 
     Reading: bh view FILE:1-30 FILE:4- FILE FILE:-40 (last 40), or FILE 10-20 35+5 -10. bh summary [DIR|FILE|NAME...] (directory or ambiguous name: file map; unique file: full below 10kB, otherwise definitions). Prefer bh search [all|rg|sym] PATTERN [PATH...] over rg | head.
     bh sym [ts|js] [-g] [-l] [-d N] 'name|other' [PATH...] shows declarations; -g finds enclosing functions, -l lists only, -d follows local dependencies.
-    For tests/builds/benchmarks prefer bh check COMMAND... over COMMAND 2>&1 | tail or COMMAND | tee. It saves the full log, preserves exit status and is silent on success. On failure it prints the log path and the last 5 lines (39 characters each, padded and followed by |).
+    For tests/builds/benchmarks prefer bh check COMMAND... over COMMAND 2>&1 | tail or COMMAND | tee. It saves the full log, preserves exit status and prints success on exit 0. On failure it prints a log reference and the last 5 lines (39 characters each, padded and followed by |).
     Use bh gcheck for git status --short, diff --stat and diff --check. For other output pipe to bh clipout [LINES] [WIDTH] (negative lines = tail).
     Use only aaed for patches. See aaed --help.
 
@@ -341,7 +341,9 @@ cmd 'check', opt: '<COMMAND> [<ARGV...>]' do |command, argv| # Save full output;
   log = id ? File.open(File.join(ENV.fetch('bh'), id), 'w+', 0600) : Tempfile.create(['check-', '.log'], ENV['SCRATCH'])
   system([command, command], *argv, chdir: here, out: log, err: [:child, :out])
   status = $?
-  unless status.success?
+  if status.success?
+    puts 'success'
+  else
     puts(id ? %Q(cat "$bh/#{id}") : "log: #{log.path}")
     log.rewind
     clip.call(log, -5, 40, true)

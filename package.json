@@ -1,6 +1,6 @@
 {
   "name": "bash-harness",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "2 tools. Fewer turns. A Pi extension with bash for commands and file edits and media for viewing local images. Write Bash directly in Freeform mode.",
   "license": "MIT",
   "author": "kmasa",
@@ -14,6 +14,7 @@
     "prompts/*.txt",
     "bash.ts",
     "chat-compact.ts",
+    "memo.ts",
     "oppi/",
     "history.ts",
     "protocol.ts",
@@ -53,6 +54,7 @@
     "test": "npm run typecheck && node --test test/bash.test.mjs test/chat-compact.test.mjs test/generation.test.mjs && bash test/bh.sh"
   },
   "dependencies": {
+    "diff": "^8.0.4",
     "sh-syntax": "^0.8.7",
     "typescript": "5.9.3"
   },

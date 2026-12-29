@@ -106,16 +106,21 @@ test('explicit background and foreground abort both outlive the statement timeou
   }
 });
 
+test('foreground timeout defaults to 3s unless overridden for the block', () => {
+  const blocks = parse('true\n#!bash 100sec\ntrue\n#!bash\ntrue');
+  assert.deepEqual(blocks.map(b => b.seconds), [3, 100, 3]);
+});
+
 test('timeout backgrounds only the current statement and reports new numbered lines', async t => {
   const saved = await Blocks.create();
   t.after(() => saved.close());
   const jobs = new Map();
   const [, bg, ...skipped] = await run(['echo first',
     '{ echo one; printf tw; while [ ! -f go ]; do sleep .05; done; echo o; false; }',
-    'touch unexpected', 'echo skipped'], saved.dir, saved, undefined, 1, undefined, jobs);
+    'touch unexpected', 'echo skipped'], saved.dir, saved, undefined, undefined, undefined, jobs);
   const job = jobs.get(bg.log);
   t.after(() => job.cancel?.());
-  assert.equal(bg.timeout, 1);
+  assert.equal(bg.timeout, 3);
   assert.equal(skipped.join(''), '[---] $ touch unexpected\n[---] $ echo skipped\n[---] aborted.\n');
   assert.match(jobSummary(jobs), /\n1:one$/);
   assert.doesNotMatch(jobSummary(jobs), /\n1:one/);
@@ -215,22 +220,25 @@ EOF`,
 @@5|true
 @@6d
 EOF`, 'cat target'], process.cwd(), saved);
-  assert.equal(await readFile(pieces[1].log, 'utf8'), '+1:1\n... 4 lines\n+6:6\n');
+  assert.equal(await readFile(pieces[1].log, 'utf8'), '');
   assert.equal(await readFile(pieces[3].log, 'utf8'),
     '@dataclass\n1\n    @property\n    pattern = r"\\s*(\\d+\\.\\d+)"\n\n4\n@@12i\n');
   assert.match(await readFile(pieces[2].log, 'utf8'), /^-2:2\n-3:3\n-5:5\n-6:6\n--\n\+1:@dataclass\n 2:1\n/);
 });
 
-test('aaed summarizes only newly created files longer than ten lines', async t => {
+test('aaed is silent on creation but previews subsequent edits and reports errors', async t => {
   const saved = await Blocks.create();
   t.after(() => saved.close());
   const create = n => `aaed f${n} <<'END'\n@@1i\n${'data\n'.repeat(n)}END`;
-  const pieces = await run(['cd "$SCRATCH"', create(10), create(11), 'cat f11', create(11)], process.cwd(), saved);
+  const pieces = await run(['cd "$SCRATCH"', create(10), create(11), 'cat f11', create(11),
+    "aaed missing <<'END'\n@@2c\ninvalid\nEND"], process.cwd(), saved);
   const log = i => readFile(pieces[i].log, 'utf8');
-  assert.match(await log(1), /\+10:data\n$/);
-  assert.equal(await log(2), '+11 lines\n');
+  assert.equal(await log(1), '');
+  assert.equal(await log(2), '');
   assert.equal(await log(3), 'data\n'.repeat(11));
   assert.match(await log(4), /\+22:data/);
+  assert.notEqual(pieces[5].exit, 0);
+  assert.match(await log(5), /no edits written/);
 });
 
 test('aaed moves, copies and swaps original lines in one patch', async t => {
@@ -277,7 +285,7 @@ a
 b
 c
 EOF`], process.cwd(), saved);
-  assert.equal(await readFile(pieces[1].log, 'utf8'), '+1:one\n+2:two\n');
+  assert.equal(await readFile(pieces[1].log, 'utf8'), '');
   assert.equal(await readFile(pieces[2].log, 'utf8'), ' 1:one\n+2:a\n... 1 lines\n+4:c\n 5:two\n');
 });
 
@@ -313,16 +321,30 @@ test('aaed rejects invalid patches before writing any changes', async t => {
   assert.equal(await readFile(pieces[2 + invalid.length].log, 'utf8'), '1\n2\n3\n');
 });
 
+test('rewind counts remaining input lines before parsing blocks or Bash', () => {
+  assert.deepEqual(parse("echo A\r\n#!bash\r\n\r\nif '\r\n#^3\r\necho B\r\n#^\r\necho C"), parse('echo A\necho C'));
+  assert.deepEqual(parse('cat <<EOF\n\\#^\n\\#^3\n #^\n#^2 text\nEOF')[0].lines,
+    ['cat <<EOF', '#^', '#^3', ' #^', '#^2 text', 'EOF']);
+  assert.throws(() => parse('echo first\n#^2'), /Cannot rewind/);
+  assert.throws(() => parse('echo first\n#^0'), /Cannot rewind/);
+});
+
 test('first Bash marker is optional, including before a parallel block', () => {
   const script = 'cat <<EOF\n#!bash\nEOF\n#!bash\necho second';
   const blocks = parse(script);
   assert.deepEqual(blocks, parse('#!bash\n' + script));
   assert.deepEqual(blocks.map(b => b.lines), [['cat <<EOF', '#!bash', 'EOF'], ['echo second']]);
 });
+test('retired exec and stop markers are not directives', () => {
+  for (const marker of ['#!exec', '#!exec 10sec', '#!stop'])
+    assert.equal(parse(marker)[0].mode, 'text');
+  assert.deepEqual(parse('#!bash\necho a\n#!exec\necho b')[0].lines, ['echo a', '#!exec', 'echo b']);
+  assert.equal(parse('#!wait [001]\ntext#!bash\n#!stop').some(b => b.mode === 'confirm'), false);
+});
 test('heredoc content cannot start parallel blocks or other directives', async t => {
   const body = ['#!bash', 'touch unexpected', '#!exec', '#!history', '#!read secret', '#!jobs', '#!wait [001]'];
   const lines = ["cat > example <<'EOF'", ...body, 'EOF'];
-  const blocks = parse(['#!bash', ...lines, '#!bash', 'echo ok'].join('\n'), true);
+  const blocks = parse(['#!bash', ...lines, '#!bash', 'echo ok'].join('\n'));
   assert.deepEqual(blocks.map(b => b.lines), [lines, ['echo ok']]);
   const saved = await Blocks.create();
   t.after(() => saved.close());

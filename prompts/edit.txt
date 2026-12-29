@@ -2,6 +2,5 @@ Combine bash calls: search code & test > write code fix & test fix, verify & tes
 Don't guess. Test. Let failures guide the next step.
 Use $tmp/ instead of /tmp/ to avoid filename collisions. It’s shared across calls but unique to this session.
 1. Read known files directly in ONE command: bh view FILE1 FILE2 (line-numbered). No preliminary listing.
-2. Batch edits and relevant checks (lint, typecheck, test, diff).
-Use `bh check <cmd> <args...>` for tests and builds.
+2. When possible, use ONE Bash tool call to create and edit ALL files with aaed, then run relevant checks (lint, typecheck, test, diff) in that same call.
 Use only aaed for patches, not Python/sed/ed.

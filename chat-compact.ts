@@ -48,7 +48,7 @@ function checkpoint(entry: SessionEntry | undefined) {
   return data?.bhChat === 1 ? data : undefined;
 }
 
-export function compactChat(branch: SessionEntry[], estimate: (m: AgentMessage) => number, refs: Map<string, string>) {
+export function compactChat(branch: SessionEntry[], estimate: (m: AgentMessage) => number) {
   const previous = branch.findLast(e => e.type === 'compaction');
   const saved = checkpoint(previous);
   const start = !previous ? 0 : saved ? branch.indexOf(previous) + 1 :
@@ -94,19 +94,14 @@ export function compactChat(branch: SessionEntry[], estimate: (m: AgentMessage) 
   }
   const details: Checkpoint = { bhChat: 1, prior, archived, tools, recent: rows.map(row => row.id) };
   const links = new Set(archived);
-  const index: string[] = [], outputs: string[] = [];
+  const index: string[] = [];
   for (const e of branch) {
     if (e.type !== 'message') continue;
     if (links.has(e.id)) index.push(`${e.message.role} [chat:${e.id}]`);
-    if (e.message.role === 'toolResult') {
-      const ref = refs.get(e.message.toolCallId);
-      if (ref) outputs.push(ref);
-    }
   }
   const summary = [
     prior,
     'Tool history cut. Earlier Bash output: bh history or cat "$bh/ID".',
-    outputs.length ? `Bash outputs: ${outputs.join(' ')}` : '',
     ...index.length ? ['Archived chat in order (cat "$bh/chat/ID"):', ...index] : [],
   ].filter(Boolean).join('\n');
   return { summary, details };
@@ -129,6 +124,7 @@ export function restoreChat(branch: SessionEntry[], messages: AgentMessage[]) {
         ...m, content: m.content.filter(b => b.type === 'toolCall' || (b.type === 'text' && ids.has(e.id))),
       });
     } else if (ids.has(e.id)) {
+      if (e.type === 'message' && e.message.role === 'assistant' && e.message.content.some(b => b.type === 'toolCall')) continue;
       const m = chat(e);
       if (m) restored.push(m as AgentMessage);
     }

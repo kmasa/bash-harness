@@ -1,4 +1,5 @@
-import { Text, stripTerminalSequences } from '@earendil-works/pi-tui';
+import { Text, stripTerminalSequences, wrapTextWithAnsi, truncateToWidth, matchesKey } from '@earendil-works/pi-tui';
+import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
 
 // UTF-16 offsets into the original, uncolored tool result.
 export type Row = [prompt: number, cwdEnd: number, output: number, status: number, end: number, deadline?: number, started?: number];
@@ -48,4 +49,34 @@ export function renderTranscript(text: string, rows: Row[], expanded: boolean) {
     pos = end;
   }
   return (result + preview(text.slice(pos))).trimEnd();
+}
+
+export function reportOverlay(ui: ExtensionContext['ui'], name: string, text: string) {
+  const body = clean(text).replaceAll('\t', '    ');
+  return ui.custom<void>((tui, theme, _keys, done) => {
+    let top = 0, page = 1, columns = 0;
+    let lines: string[] = [];
+    return {
+      invalidate() { columns = 0; },
+      render(width) {
+        if (columns !== width) {
+          columns = width;
+          lines = wrapTextWithAnsi(body, width);
+        }
+        page = Math.max(1, Math.floor(tui.terminal.rows * 0.85) - 1);
+        top = Math.max(0, Math.min(top, lines.length - page));
+        const title = `BH report: ${name}   ${top + 1}/${lines.length}   ↑↓ PgUp/PgDn   q/Esc close`;
+        return [theme.fg('accent', truncateToWidth(title, width)), ...lines.slice(top, top + page).map(line =>
+          line.startsWith('+') ? theme.fg('success', line) : line.startsWith('-') ? theme.fg('error', line) : line)];
+      },
+      handleInput(key) {
+        if (key === 'q' || matchesKey(key, 'escape')) return done();
+        if (key === 'j' || matchesKey(key, 'down')) top++;
+        if (key === 'k' || matchesKey(key, 'up')) top--;
+        if (key === ' ' || matchesKey(key, 'pageDown')) top += page;
+        if (matchesKey(key, 'pageUp')) top -= page;
+        tui.requestRender();
+      },
+    };
+  }, { overlay: true, overlayOptions: { width: '95%' } });
 }

@@ -1,2 +1,4 @@
+Rewind before execution: #^ alone at column one erases the previous input line, #^3 erases three, even in heredocs. Escape literal lines with \#^ or \#^3.
 End the last statement with & for background execution. #!wait [ID] waits. Background progress is reported automatically.
+If a command takes unexpectedly long, check its log and code for hangs or infinite loops before using #!wait.
 Optional bash-harness guide: bh skill.

@@ -40,23 +40,19 @@ _bh_sed_preview() {
 
 aaed() {
   local -a files=()
-  if [[ $# == 1 && "$1" != --help && "$1" != --version ]]; then files+=("$1"); fi
+  if [[ $# != 1 || ! -e "$1" ]]; then command aaed "$@"; return; fi
+  files+=("$1")
   _bh_preview aaed "$@"
 }
 
 # Callers supply the local array files. Keep the original stdin.
 _bh_preview() (
   set +o pipefail  # diff returns 1 for normal changes.
-  local dir i arg created=0 lines
+  local dir i arg
   dir=$(mktemp -d "$SCRATCH/preview.XXXXXXXX") || exit 1
   trap 'rm -rf -- "$dir"' EXIT
   for i in "${!files[@]}"; do
-    if [[ "$1" == aaed && ! -e "${files[i]}" ]]; then
-      created=1
-      : > "$dir/$i"
-    else
-      cp -- "${files[i]}" "$dir/$i" || exit 1
-    fi
+    cp -- "${files[i]}" "$dir/$i" || exit 1
   done
   command "$@" || exit $?
   for i in "${!files[@]}"; do
@@ -64,13 +60,6 @@ _bh_preview() (
     if cmp -s -- "$dir/$i" "$arg"; then
       printf '%s: %s (no changes)\n' "$1" "$arg"
       continue
-    fi
-    if (( created )); then
-      lines=$(awk 'END { print NR }' < "$arg")
-      if (( lines > 10 )); then
-        printf '+%s lines\n' "$lines"
-        continue
-      fi
     fi
     [[ $1 == aaed ]] || printf '%s: %s\n' "$1" "$arg"
     : > "$dir/current"

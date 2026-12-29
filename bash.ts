@@ -39,7 +39,7 @@ export type Job = {
   pid?: number; done: Promise<Piece[]>; cancel?: () => void;
   command: Exclude<Piece, string>; start: number; result?: Exclude<Piece, string>; notify: boolean;
 };
-export async function run(lines: string[], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 60, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>, agentBin?: string, initialWords?: string): Promise<Piece[]> {
+export async function run(lines: string[], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 3, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>, agentBin?: string, initialWords?: string): Promise<Piece[]> {
   const dir = await mkdtemp(join(tmpdir(), 'bash-harness-'));
   const script = join(dir, 'block');
   const marker = randomUUID();

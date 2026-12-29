@@ -19,19 +19,24 @@ export function toolBudget(messages: AgentMessage[], limit: number,
   function purgeThrough(end: number) {
     for (; cutoff < end; cutoff++) {
       const m = messages[cutoff];
-      if (m.role !== 'assistant' || !getBranch) continue;
+      if (m.role !== 'assistant' || reviewAck(m)) continue;
       const content = m.content.filter(b => b.type === 'text');
+      if (m.content.some(b => b.type === 'toolCall')) {
+        if (content.length) assistant -= estimate({ ...m, content });
+        continue;
+      }
+      if (!getBranch) continue;
       const body = content.map(b => b.text).join('\n');
       const lines = body.split('\n');
       if (lines.at(-1) === '') lines.pop();
-      if (lines.length <= 30) continue;
+      if (lines.length <= 8) continue;
       branch ??= getBranch();
       const entry = branch.find(e => e.type === 'message' && e.message.role === 'assistant' &&
         e.message.timestamp === m.timestamp &&
         e.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n') === body);
       if (!entry) continue;
-      const link = `… ${lines.length - 30} lines omitted. cat "$bh/chat/${entry.id}"`;
-      const text = [...lines.slice(0, 10), link, ...lines.slice(-20)].join('\n');
+      const link = `… ${lines.length - 8} lines omitted. cat "$bh/chat/${entry.id}"`;
+      const text = [...lines.slice(0, 3), link, ...lines.slice(-5)].join('\n');
       const preview = { ...m, content: [{ type: 'text' as const, text }] };
       assistant += estimate(preview) - estimate({ ...m, content });
       if (messages === original) messages = messages.slice();
@@ -99,21 +104,21 @@ export function toolBudget(messages: AgentMessage[], limit: number,
   if (!cutoff) return { messages, ...status, cutoff, boundaryIndex: 0 };
 
   const kept: AgentMessage[] = [];
-  const ids: string[] = [];
+  let hasOutputs = false;
   for (const m of messages.slice(0, cutoff)) {
     if (m.role === 'custom' && (m.customType === 'tool-purge' || m.customType === 'bh-review')) continue;
     if (reviewAck(m)) continue;
     if (m.role === 'toolResult') {
-      const ref = refs.get(m.toolCallId);
-      if (ref) ids.push(ref);
+      if (refs.has(m.toolCallId)) hasOutputs = true;
     } else if (m.role === 'assistant') {
+      if (m.content.some(b => b.type === 'toolCall')) continue;
       const content = m.content.filter(b => b.type === 'text');
       if (content.length) kept.push({ ...m, content });
     } else kept.push(m);
   }
-  if (ids.length) kept.push({
+  if (hasOutputs) kept.push({
     role: 'custom', customType: 'tool-refs', display: false, timestamp: messages[cutoff - 1].timestamp,
-    content: `Previous harness outputs (cat "$bh/ID"): ${ids.join(' ')}`,
+    content: 'Earlier Bash output: bh history or cat "$bh/ID".',
   });
   const boundaryIndex = kept.length;
   kept.push(...messages.slice(cutoff));

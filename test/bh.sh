@@ -39,7 +39,7 @@ for cmd in skill status summary sym view clipout search gcheck check; do
   [[ $help == "source: bh --source $cmd"$'\n'"$cmd"* ]]
 done
 bh check printf '%s' --help > summary 2>&1
-[[ ! -s summary && $(cat check-*.log) == --help ]]
+[[ $(cat summary) == success && $(cat check-*.log) == --help ]]
 [[ $(bh view sample:2-3 sample:-1) == $'== sample (6lines, 2-3) ==\n2:2\n3:3\n== sample (6lines, -1) ==\n6:6' ]]
 [[ $(printf 'abc\n' | bh clipout) == abc ]]
 [[ $(bh search '2|3' sample) == $'2:2\n3:3' ]]
@@ -57,7 +57,7 @@ out=$(bh search rg hit many)
 [[ $(wc -l < "$(awk '/^log: / { print $2 }' <<< "$out")") == 101 ]]
 [[ $(printf 'a\nあいうえ\n' | bh clipout -1 3) == $'... 1 lines omitted\nあい…' ]]
 bh check seq 40 > summary 2>&1
-[[ ! -s summary ]]
+[[ $(cat summary) == success ]]
 diff -u <(seq 40) <(cat "$(grep -l '^40$' check-*.log)")
 long=error-0123456789012345678901234567890123456789
 bh check bash -c 'seq 40; echo "$1" >&2; exit 7' _ "$long" > summary && exit 1 || [[ $? == 7 ]]

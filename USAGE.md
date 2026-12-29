@@ -4,6 +4,8 @@
 
 Ask Pi in plain language. The `#!` examples below show what the **model sends to the `bash` tool**, not commands to paste into a terminal. The tool accepts raw directives at the start of a line, without Markdown fences. The first `#!bash` is optional. Each subsequent `#!bash` starts a parallel block.
 
+To correct input before execution, put `#^` alone at column one to erase the previous line, or `#^3` to erase three. This applies within one tool call before Bash parsing, counting blank lines, `#!bash` markers and heredoc lines. For example, follow a closing `EOF` with `#^` to continue the heredoc, then close it again. Use `\#^` or `\#^3` for literal lines. Zero or more lines than remain rejects the entire call. Rewinding cannot undo executed commands.
+
 ## Run commands and read results
 
 ```text
@@ -41,7 +43,7 @@ BH stops managed jobs on session exit. For a persistent Linux service, use `sets
 
 | Limit | Behavior |
 | --- | --- |
-| 60 seconds per foreground statement | Override with `#!bash 300sec`. On timeout or Esc, the running statement continues in the background and later statements in that block are skipped. Background jobs (including `&`) have no statement timeout and survive `/reload`. |
+| 3 seconds per foreground statement | Override with `#!bash 300sec`. On timeout or Esc, the running statement continues in the background and later statements in that block are skipped. Background jobs (including `&`) have no statement timeout and survive `/reload`. |
 | 1 MiB per statement, stdout and stderr combined | Exceeding the limit stops the block (exit 125) and keeps the first MiB. Redirect large output to a file. |
 | 400,000 bytes of combined Bash output per tool call | Above this, the result gives sizes and IDs instead of output bodies. Retrieve selected lines with `sed -n '1,20p' "$bh/ID"`. |
 | No harness argument data for 10 seconds | Abort generation. No limit on total generation time. |
@@ -76,7 +78,7 @@ git log --oneline | bh clipout 20 100
   - `rg`: Print all matching lines through 100. Above that, save all results and show line and file totals, the log path and, for up to 100 files, counts per file.
   - `sym`: Use a separate 10,000-byte budget for matching TS/JS definitions, direct dependencies, enclosing functions and deeper dependencies, in that order. Skip blocks that do not fit and avoid repeating lines. Dependencies stay within each file.
 - `clipout` defaults to 40 lines and 200 characters per line. A negative line count selects the tail.
-- `check` saves the full log, preserves exit status, and is silent on success. On failure it prints `cat "$bh/ID"` for the full log (a path outside a standalone BH statement) and the last 5 lines (first 39 characters, space-padded, followed by `|`). `gcheck` runs `git status --short`, `git diff --stat` and `git diff --check`.
+- `check` saves the full log, preserves exit status, and prints `success` on exit 0. On failure it prints `cat "$bh/ID"` for the full log (a path outside a standalone BH statement) and the last 5 lines (first 39 characters, space-padded, followed by `|`). `gcheck` runs `git status --short`, `git diff --stat` and `git diff --check`.
 
 ## Edit a file
 
@@ -93,7 +95,7 @@ Use original line numbers. This deletes lines 3–5 and filters the original lin
 
 When a run of deletions is followed by the same number of additions, BH shows only the replacement lines, in full, marked with `*`. In the default mode, deletion (`-`), addition (`+`) and context rows are clipped or padded to 24 characters including the line number, followed by `|`. The saved log has no width limit.
 
-For new files longer than 10 lines, BH shows `+N lines`. In the default mode, if a later `bh view FILE` in the same block shows the full file, BH skips matching current lines in the aaed preview but keeps deletions and the original log. Command headers repeat the working directory only when it changes within a block.
+BH skips the aaed preview when creating a new file. In the default mode, if a later `bh view FILE` in the same block shows the full file, BH skips matching current lines in the aaed preview but keeps deletions and the original log. Command headers repeat the working directory only when it changes within a block.
 
 `@@2,4m8` moves lines 2–4 after line 8, `@@2,4t0` copies them to the top, and `@@2x5,6` swaps line 2 with lines 5–6.
 
@@ -103,7 +105,10 @@ For new files longer than 10 lines, BH shows `+N lines`. In the default mode, if
 
 - At 30/40/50/60/70/80/90k U+A+T, allow at most 15/10/8/5/4/3/1 turns respectively. `--tool-budget 15k` or `15000` shifts the starting threshold; the interval stays 10k. Parallel calls count once.
 - Each crossing updates the announced cutoff without extending the countdown. On expiry, purge only through the last announced boundary, keeping the final turn even if it adds more than 10k. At 90% of the model window, emergency removal overrides grace.
-- `/bh purge` removes all earlier tool calls and results from model input. Both manual and automatic cutoff preserve user text and saved output IDs. Older assistant replies over 30 lines keep the first 10 and last 20; use `cat "$bh/chat/ID"` for the original.
+- Pi's `!` and `!!` share the Bash tool's `$bh` directory. Use `!cat "$bh/009"` to share output with the model or `!!cat "$bh/009"` to inspect it without sending it to the model.
+- `/bh memo` opens shared notes for a saved session. `$bh/memo` links to the `.md` next to the session JSONL. Edit it with `aaed` or your editor. In Herdr, Vim opens on the right with absolute line numbers and automatic reload when unmodified. Save to share changes. The next user input or tool completion shows `[memo]` with `-oldLine:` and `+newLine:`. The model gets a numbered snapshot on activation, resume and after purge. No system prompt changes.
+- `/bh report N` reopens a temporary Pi overlay. Run `git diff > "$bh/report-N" 2>&1` in the Bash tool, then end the final answer with the standalone line `#!bash report N` (no fences) to open it automatically. Names use letters, digits, `_` or `-`. Answer text is never executed. History includes the command and reference, not the redirected output. Scroll with arrows or PgUp/PgDn; close with q or Esc.
+- `/bh purge` removes earlier tool calls and results from model input. Manual and automatic cutoff drop progress text attached to calls and keep the first 3 and last 5 lines of replies over 8 lines. Read originals with `cat "$bh/chat/ID"`. Use `bh history` to find command IDs instead of an inline list.
 - User messages over 200 lines or ~4k estimated tokens keep up to 100 lines at each end (~4k total) and a `cat "$bh/chat/ID"` link in U. BH automatically includes the full text as a tool result (T) from the first request until purge. The session retains the original.
 - On first launch, BH creates `~/.pi/agent/bash-harness.json` with default settings. Existing files are not overwritten.
 - Automatic compaction and plain `/compact` keep the opening message plus the latest 5k of chat and 2k of complete tool exchanges. Read older text with `cat "$bh/chat/ID"`.
