@@ -435,8 +435,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
       ? event.systemPrompt.replace(/(?:^|\n)<docs>\nPi documentation [\s\S]*?\n<\/docs>(?=\n|$)/, '')
           .replace(/^<rules>\n[\s\S]*?^<\/rules>$/m, rules => rules
             .replace(/^- Use bash for file operations like ls, rg, find\n/m, '')
-            .replace(/^- Show file paths clearly when working with files\n/m, '')
-            .replace('</rules>', '- Plan checks first (V-model): spec → E2E, implementation → unit tests.\n</rules>'))
+            .replace(/^- Show file paths clearly when working with files\n/m, ''))
       : event.systemPrompt;
     const withRules = !afkAtStartup ? base : base.includes('</rules>')
       ? base.replace('</rules>', afkRule + '\n</rules>')

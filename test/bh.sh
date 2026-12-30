@@ -15,12 +15,12 @@ seq 6 > sample
 printf '日本語\n' > utf8
 [[ $(LC_ALL=C bh view utf8 sample) == *'1:日本語'*'6:6'* ]]
 [[ $(bh summary) == *'PATH: '*'rg '*'| missing:'* ]]
-[[ $(bh summary) == *'Not a Git repository'* ]]
+[[ $(bh summary) == *"$PWD"$'$ git status -sb\nfatal: not a git repository'* ]]
 (
   git init -q repo
   cd repo
   touch untracked
-  [[ $(bh summary) == *'## '*'?? untracked'* ]]
+  [[ $(bh summary) == *"$PWD"$'$ git status -sb\n## '*'?? untracked'* ]]
 )
 (
   mkdir no-rg

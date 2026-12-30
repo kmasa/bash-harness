@@ -14,117 +14,117 @@
     <text x="22" y="123" font-weight="bold">gpt-6-luna</text>
     <g fill="#b0bed0">
       <text x="180" y="89">stock-pi</text>
-      <rect x="335" y="74" width="69.71" height="16" rx="3"/>
-      <text x="500" y="89" text-anchor="end">16</text>
+      <rect x="335" y="74" width="110.00" height="16" rx="3"/>
+      <text x="500" y="89" text-anchor="end">24</text>
       <rect x="525" y="74" width="110.00" height="16" rx="3"/>
       <text x="685" y="89" text-anchor="end">5</text>
-      <rect x="710" y="74" width="98.22" height="16" rx="3"/>
-      <text x="938" y="89" text-anchor="end">0.000805</text>
+      <rect x="710" y="74" width="110.00" height="16" rx="3"/>
+      <text x="938" y="89" text-anchor="end">0.000758</text>
     </g>
     <g fill="#83bafa">
       <text x="180" y="123">BH / JSON</text>
-      <rect x="335" y="108" width="95.86" height="16" rx="3"/>
-      <text x="500" y="123" text-anchor="end">22</text>
+      <rect x="335" y="108" width="64.17" height="16" rx="3"/>
+      <text x="500" y="123" text-anchor="end">14</text>
       <rect x="525" y="108" width="66.00" height="16" rx="3"/>
       <text x="685" y="123" text-anchor="end">3</text>
-      <rect x="710" y="108" width="101.83" height="16" rx="3"/>
-      <text x="938" y="123" text-anchor="end">0.000834</text>
+      <rect x="710" y="108" width="90.53" height="16" rx="3"/>
+      <text x="938" y="123" text-anchor="end">0.000624</text>
     </g>
     <g fill="#5eead4">
       <text x="180" y="157">BH / Freeform</text>
-      <rect x="335" y="142" width="122.00" height="16" rx="3"/>
-      <text x="500" y="157" text-anchor="end">28</text>
-      <rect x="525" y="142" width="110.00" height="16" rx="3"/>
-      <text x="685" y="157" text-anchor="end">5</text>
-      <rect x="710" y="142" width="122.00" height="16" rx="3"/>
-      <text x="938" y="157" text-anchor="end">0.001000</text>
+      <rect x="335" y="142" width="87.08" height="16" rx="3"/>
+      <text x="500" y="157" text-anchor="end">19</text>
+      <rect x="525" y="142" width="66.00" height="16" rx="3"/>
+      <text x="685" y="157" text-anchor="end">3</text>
+      <rect x="710" y="142" width="94.49" height="16" rx="3"/>
+      <text x="938" y="157" text-anchor="end">0.000651</text>
     </g>
     <path d="M22 178H938" stroke="#344559"/>
     <text x="22" y="245" font-weight="bold">gpt-6.1-terra</text>
     <g fill="#b0bed0">
       <text x="180" y="211">stock-pi</text>
       <rect x="335" y="196" width="110.00" height="16" rx="3"/>
-      <text x="500" y="211" text-anchor="end">27</text>
+      <text x="500" y="211" text-anchor="end">28</text>
       <rect x="525" y="196" width="110.00" height="16" rx="3"/>
       <text x="685" y="211" text-anchor="end">6</text>
       <rect x="710" y="196" width="110.00" height="16" rx="3"/>
-      <text x="938" y="211" text-anchor="end">0.008978</text>
+      <text x="938" y="211" text-anchor="end">0.009022</text>
     </g>
     <g fill="#83bafa">
       <text x="180" y="245">BH / JSON</text>
-      <rect x="335" y="230" width="101.85" height="16" rx="3"/>
-      <text x="500" y="245" text-anchor="end">25</text>
+      <rect x="335" y="230" width="102.14" height="16" rx="3"/>
+      <text x="500" y="245" text-anchor="end">26</text>
       <rect x="525" y="230" width="55.00" height="16" rx="3"/>
       <text x="685" y="245" text-anchor="end">3</text>
-      <rect x="710" y="230" width="101.63" height="16" rx="3"/>
-      <text x="938" y="245" text-anchor="end">0.008295</text>
+      <rect x="710" y="230" width="90.16" height="16" rx="3"/>
+      <text x="938" y="245" text-anchor="end">0.007395</text>
     </g>
     <g fill="#5eead4">
       <text x="180" y="279">BH / Freeform</text>
-      <rect x="335" y="264" width="97.78" height="16" rx="3"/>
-      <text x="500" y="279" text-anchor="end">24</text>
+      <rect x="335" y="264" width="82.50" height="16" rx="3"/>
+      <text x="500" y="279" text-anchor="end">21</text>
       <rect x="525" y="264" width="55.00" height="16" rx="3"/>
       <text x="685" y="279" text-anchor="end">3</text>
-      <rect x="710" y="264" width="89.11" height="16" rx="3"/>
-      <text x="938" y="279" text-anchor="end">0.007273</text>
+      <rect x="710" y="264" width="86.24" height="16" rx="3"/>
+      <text x="938" y="279" text-anchor="end">0.007073</text>
     </g>
     <path d="M22 300H938" stroke="#344559"/>
     <text x="22" y="367" font-weight="bold">gpt-6.2-sol</text>
     <g fill="#b0bed0">
       <text x="180" y="333">stock-pi</text>
       <rect x="335" y="318" width="110.00" height="16" rx="3"/>
-      <text x="500" y="333" text-anchor="end">29</text>
+      <text x="500" y="333" text-anchor="end">33</text>
       <rect x="525" y="318" width="110.00" height="16" rx="3"/>
       <text x="685" y="333" text-anchor="end">5</text>
       <rect x="710" y="318" width="110.00" height="16" rx="3"/>
-      <text x="938" y="333" text-anchor="end">0.018300</text>
+      <text x="938" y="333" text-anchor="end">0.019561</text>
     </g>
     <g fill="#83bafa">
       <text x="180" y="367">BH / JSON</text>
-      <rect x="335" y="352" width="91.03" height="16" rx="3"/>
-      <text x="500" y="367" text-anchor="end">24</text>
+      <rect x="335" y="352" width="76.67" height="16" rx="3"/>
+      <text x="500" y="367" text-anchor="end">23</text>
       <rect x="525" y="352" width="66.00" height="16" rx="3"/>
       <text x="685" y="367" text-anchor="end">3</text>
-      <rect x="710" y="352" width="96.46" height="16" rx="3"/>
-      <text x="938" y="367" text-anchor="end">0.016047</text>
+      <rect x="710" y="352" width="85.17" height="16" rx="3"/>
+      <text x="938" y="367" text-anchor="end">0.015145</text>
     </g>
     <g fill="#5eead4">
       <text x="180" y="401">BH / Freeform</text>
-      <rect x="335" y="386" width="91.03" height="16" rx="3"/>
-      <text x="500" y="401" text-anchor="end">24</text>
+      <rect x="335" y="386" width="76.67" height="16" rx="3"/>
+      <text x="500" y="401" text-anchor="end">23</text>
       <rect x="525" y="386" width="66.00" height="16" rx="3"/>
       <text x="685" y="401" text-anchor="end">3</text>
-      <rect x="710" y="386" width="97.58" height="16" rx="3"/>
-      <text x="938" y="401" text-anchor="end">0.016233</text>
+      <rect x="710" y="386" width="82.91" height="16" rx="3"/>
+      <text x="938" y="401" text-anchor="end">0.014743</text>
     </g>
     <path d="M22 422H938" stroke="#344559"/>
     <text x="22" y="489" font-weight="bold">gpt-6.3-astra</text>
     <g fill="#b0bed0">
       <text x="180" y="455">stock-pi</text>
       <rect x="335" y="440" width="110.00" height="16" rx="3"/>
-      <text x="500" y="455" text-anchor="end">30</text>
+      <text x="500" y="455" text-anchor="end">34</text>
       <rect x="525" y="440" width="110.00" height="16" rx="3"/>
       <text x="685" y="455" text-anchor="end">6</text>
       <rect x="710" y="440" width="110.00" height="16" rx="3"/>
-      <text x="938" y="455" text-anchor="end">0.070253</text>
+      <text x="938" y="455" text-anchor="end">0.067302</text>
     </g>
     <g fill="#83bafa">
       <text x="180" y="489">BH / JSON</text>
-      <rect x="335" y="474" width="91.67" height="16" rx="3"/>
+      <rect x="335" y="474" width="80.88" height="16" rx="3"/>
       <text x="500" y="489" text-anchor="end">25</text>
       <rect x="525" y="474" width="55.00" height="16" rx="3"/>
       <text x="685" y="489" text-anchor="end">3</text>
-      <rect x="710" y="474" width="95.75" height="16" rx="3"/>
-      <text x="938" y="489" text-anchor="end">0.061152</text>
+      <rect x="710" y="474" width="88.28" height="16" rx="3"/>
+      <text x="938" y="489" text-anchor="end">0.054012</text>
     </g>
     <g fill="#5eead4">
       <text x="180" y="523">BH / Freeform</text>
-      <rect x="335" y="508" width="88.00" height="16" rx="3"/>
-      <text x="500" y="523" text-anchor="end">24</text>
+      <rect x="335" y="508" width="64.71" height="16" rx="3"/>
+      <text x="500" y="523" text-anchor="end">20</text>
       <rect x="525" y="508" width="55.00" height="16" rx="3"/>
       <text x="685" y="523" text-anchor="end">3</text>
-      <rect x="710" y="508" width="91.37" height="16" rx="3"/>
-      <text x="938" y="523" text-anchor="end">0.058352</text>
+      <rect x="710" y="508" width="84.68" height="16" rx="3"/>
+      <text x="938" y="523" text-anchor="end">0.051812</text>
     </g>
   </g>
 </svg>

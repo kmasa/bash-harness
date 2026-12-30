@@ -1,6 +1,12 @@
-Combine bash calls: search code & test > write code fix & test fix, verify & test run, commit if all pass. Combine all edits to each file in ONE aaed heredoc using ORIGINAL line numbers. Separate aaed runs can shift line numbers. Run independent tasks in parallel.
-Don't guess. Test. Let failures guide the next step.
-Use $tmp/ instead of /tmp/ to avoid filename collisions. It’s shared across calls but unique to this session.
-1. Read known files directly in ONE command: bh view FILE1 FILE2 (line-numbered). No preliminary listing.
-2. When possible, use ONE Bash tool call to create and edit ALL files with aaed, then run relevant checks (lint, typecheck, test, diff) in that same call.
-Use only aaed for patches, not Python/sed/ed.
+Small tasks: aim for two calls. Be concise.
+Preserve existing constraints. Check negative cases too.
+1. Read just the files to change directly, one rg -n '^' FILE each. No preliminary listing.
+2. Batch changes and run tests. Use cat heredocs for new files/rewrites. For patches use aaed, not Python/sed/ed. Batch changes in ONE aaed heredoc per file, ORIGINAL line numbers:
+aaed FILE <<'EOF_EDIT'
+@@8,12c
+first line
+second line
+@@3i
+before line 3
+EOF_EDIT
+aaed shows updated lines; don't reread.

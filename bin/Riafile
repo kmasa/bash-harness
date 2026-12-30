@@ -125,11 +125,10 @@ status = lambda do
   rescue Errno::ENOENT
     nil
   end
-  if git && $?.success?
+  if git
+    puts "#{Dir.pwd}$ git status -sb"
     print git
-    system('git', 'diff', '--stat')
-  elsif git&.start_with?('fatal: not a git repository')
-    puts 'Not a Git repository'
+    system('git', 'diff', '--stat') if $?.success?
   end
   index = File.join(ENV['bh'], 'index.jsonl') if ENV['bh']
   if index && File.file?(index)

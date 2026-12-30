@@ -51,8 +51,9 @@ for (const startup of [false, true]) test(`AFK startup=${startup}: pin once, ret
   const toggle = value => hooks.command.handler(`afk ${value}`, { ui: { notify() {} } });
   const prompt = () => hooks.before_agent_start({ systemPrompt: '' }).systemPrompt;
   const initial = prompt();
-  if (startup) assert.match(initial, /<rules>\n- If .*?\[afk\].*?ONLY the system completion keyword AFK_TASK_DONE \(uppercase.*?\n<\/rules>/);
-  else assert.doesNotMatch(initial, /AFK_TASK_DONE/);
+  if (startup) {
+    assert.match(initial, /<rules>\n- Plan checks first \(V-model\): spec → E2E, implementation → unit tests\.\n- If .*?\[afk\].*?ONLY the system completion keyword AFK_TASK_DONE \(uppercase.*?\n- Before editing, map each requirement to an observable result.*?\n- Extend existing functions.*?what each caller actually receives.*?\n<\/rules>/);
+  } else assert.doesNotMatch(initial, /V-model|AFK_TASK_DONE|map each requirement|Extend existing functions/);
   const project = async (messages = []) => (await hooks.context({ messages }, {})).messages;
   assert.deepEqual(await project(), []);
   await toggle('on');
@@ -64,7 +65,10 @@ for (const startup of [false, true]) test(`AFK startup=${startup}: pin once, ret
   const results = ['id', 'next'].map(toolCallId => ({ role: 'toolResult', toolCallId, timestamp: 0 }));
   const pinned = await project();
   assert.equal(pinned.length, startup ? 0 : 1);
-  if (!startup) assert.match(pinned[0].content, /ONLY the system completion keyword AFK_TASK_DONE/);
+  if (!startup) {
+    assert.match(pinned[0].content, /Plan checks first \(V-model\): spec → E2E, implementation → unit tests\./);
+    assert.match(pinned[0].content, /ONLY the system completion keyword AFK_TASK_DONE/);
+  }
   assert.deepEqual(await project(results), [...results, ...pinned]);
   await toggle('off');
   assert.equal(bash().content[0].text, 'ok\n[afk off]');
@@ -112,7 +116,7 @@ for (const startup of [false, true]) test(`AFK startup=${startup}: pin once, ret
   hooks.agent_settled();
   assert.equal(hooks.tool_call(), undefined);
 });
-test('keep batching and AFK with V-model but no mandatory mutation test', () => {
+test('keep batching without AFK or V-model in the default prompt', () => {
   const hooks = {};
   install({
     on(key, fn) { hooks[key] = fn; }, registerTool() {}, registerMessageRenderer() {},
@@ -124,17 +128,17 @@ test('keep batching and AFK with V-model but no mandatory mutation test', () => 
 </rules>` });
   assert.ok(systemPrompt.includes(`<rules>
 - Be concise in your responses
-- Plan checks first (V-model): spec → E2E, implementation → unit tests.
 </rules>`));
-  assert.doesNotMatch(systemPrompt, /\[afk\]/);
+  assert.doesNotMatch(systemPrompt, /\[afk\]|V-model/);
   assert.match(systemPrompt, /3s\/statement/);
   assert.match(systemPrompt, /bh spawn .*bh wait/);
   assert.doesNotMatch(systemPrompt, /#!bash|#!wait|#\^/);
-  assert.ok(systemPrompt.includes("Combine bash calls: search code & test > write code fix & test fix, verify & test run, commit if all pass."));
-  assert.ok(systemPrompt.includes("Combine all edits to each file in ONE aaed heredoc using ORIGINAL line numbers. Separate aaed runs can shift line numbers."));
+  assert.match(systemPrompt, /Small tasks: aim for two calls\. Be concise\./);
+  assert.match(systemPrompt, /Preserve existing constraints\. Check negative cases too\./);
+  assert.ok(systemPrompt.includes("one rg -n '^' FILE each"));
   assert.doesNotMatch(systemPrompt, /Use `bh check/);
-  assert.match(systemPrompt, /ONE Bash tool call to create and edit ALL files with aaed/);
-  assert.ok(systemPrompt.includes("Use only aaed for patches, not Python/sed/ed."));
+  assert.ok(systemPrompt.includes("For patches use aaed, not Python/sed/ed."));
+  assert.ok(systemPrompt.includes("Batch changes in ONE aaed heredoc per file, ORIGINAL line numbers:"));
   assert.doesNotMatch(systemPrompt, /break it in a copy/);
 });
 test('Bash drops extra JSON fields before validation but still requires input', () => {
