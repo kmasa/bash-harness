@@ -23,7 +23,6 @@ test('a heredoc warning before the first boundary shares the command log', async
 });
 
 import { Blocks, jobSummary } from '../history.ts';
-import { parse } from '../protocol.ts';
 
 test('shell exit does not wait for a daemon holding the boundary descriptors', { skip: process.platform !== 'linux' }, async t => {
   const saved = await Blocks.create();
@@ -43,30 +42,26 @@ test('background job: live output, separate shell, wait and exit status', async 
     const pieces = await run(lines, process.cwd(), saved, undefined, 5, undefined, jobs);
     return pieces.filter(p => typeof p !== 'string');
   };
-  const [first, bg] = await bash('echo normal', '{ echo live; while [ ! -e "$bh/go" ]; do sleep .05; done; echo done >&2; exit 7; } &');
-  assert.equal(first.log, saved.resolve('[001]'));
+  const [first, launch] = await bash('echo normal', `bh spawn bash -c 'echo live; while [ ! -e "$bh/go" ]; do sleep .05; done; echo done >&2; exit 7'`);
   assert.equal(first.lines, 1);
-  const id = '[002]';
-  const job = jobs.get(saved.resolve(parse(`#!wait ${id}`)[0].wait));
+  assert.equal(await readFile(launch.log, 'utf8'), '003\n');
+  const [job] = jobs.values();
+  const bg = job.command;
   process.kill(job.pid, 0);
-  const [listing] = parse('#!jobs');
-  assert.equal(listing.mode, 'text');
-  assert.equal(parse('#!history')[0].mode, 'text');
-  assert.equal(parse('#!read [001]')[0].mode, 'text');
-  assert.match(jobSummary(jobs), /^\[002\] \d+sec(?:\n|$)/);
-  const [check] = await bash('cat "$bh/001" "$bh/002" && touch "$bh/go"');
+  assert.match(jobSummary(jobs), /^\[003\] \d+sec(?:\n|$)/);
+  const [check] = await bash('until test -s "$bh/003/log"; do sleep .01; done; cat "$bh/001/log" "$bh/003/log" && touch "$bh/go"');
   assert.equal(await readFile(check.log, 'utf8'), 'normal\nlive\n');
-  const finished = (await job.done).find(p => p.log === bg.log);
+  const [finished] = await job.done;
   assert.equal(finished.exit, 7);
   assert.equal(await readFile(bg.log, 'utf8'), 'live\ndone\n');
   assert.equal(finished.lines, 2);
   assert.equal((await lstat(bg.log)).isFile(), true);
-  assert.match(jobSummary(jobs), /^\[002\] \$\?=7 \d+sec\n(?:1:live\n)?2:done$/);
+  assert.match(jobSummary(jobs), /^\[003\] \$\?=7 \d+sec\n(?:1:live\n)?2:done$/);
   assert.equal(jobSummary(jobs), '');
   const index = await readFile(`${saved.dir}/bh/index.jsonl`, 'utf8');
-  assert.deepEqual(index.trim().split('\n').map(line => JSON.parse(line).id).sort(), ['001', '002', '003']);
-  const [history] = await bash('bh history "echo live"');
-  assert.match(await readFile(history.log, 'utf8'), /^\[002\] exit=7 .*lines=2 /);
+  assert.deepEqual(index.trim().split('\n').map(line => JSON.parse(line).id).sort(), ['001', '002', '003', '004']);
+  const [history] = await bash('bh history "live"');
+  assert.match(await readFile(history.log, 'utf8'), /\[003\] exit=7 .*lines=2 /);
   await saved.close();
   await assert.rejects(lstat(bg.log), { code: 'ENOENT' });
 });
@@ -82,7 +77,7 @@ test('one shell preserves state, status and per-statement stdout/stderr', async 
   const saved = await Blocks.create();
   t.after(() => saved.close());
   const pieces = await run(['cd scratch', 'export X=ok', 'echo err >&2', 'false',
-    'echo "$?:$X:${PWD##*/}"', 'cat "$bh/003"'], saved.dir, saved);
+    'echo "$?:$X:${PWD##*/}"', 'cat "$bh/003/log"'], saved.dir, saved);
   assert.equal(pieces[3].exit, 1);
   assert.equal(await readFile(pieces[4].log, 'utf8'), '1:ok:scratch\n');
   assert.equal(await readFile(pieces[5].log, 'utf8'), 'err\n');
@@ -94,9 +89,10 @@ test('explicit background and foreground abort both outlive the statement timeou
   for (const explicit of [true, false]) {
     const jobs = new Map();
     const controller = new AbortController();
-    const lines = explicit ? ['{ sleep 1.2; echo done; } &'] : ['{ sleep 1.2; echo done; }', 'touch unexpected'];
-    const [bg] = await run(lines, saved.dir, saved, controller.signal, 1, () => controller.abort(), jobs);
-    const job = jobs.get(bg.log);
+    const lines = explicit ? [`bh spawn bash -c 'sleep 1.2; echo done'`] : ['{ sleep 1.2; echo done; }', 'touch unexpected'];
+    await run(lines, saved.dir, saved, controller.signal, 1, explicit ? undefined : () => controller.abort(), jobs);
+    const [job] = jobs.values();
+    const bg = job.command;
     assert.equal(bg.timeout, undefined);
     assert.match(jobSummary(jobs), /^\[\w+\] \d+sec/);
     const [finished] = await job.done;
@@ -106,9 +102,49 @@ test('explicit background and foreground abort both outlive the statement timeou
   }
 });
 
-test('foreground timeout defaults to 3s unless overridden for the block', () => {
-  const blocks = parse('true\n#!bash 100sec\ntrue\n#!bash\ntrue');
-  assert.deepEqual(blocks.map(b => b.seconds), [3, 100, 3]);
+test('wait timeout reports live jobs, skips && and allows a retry', async t => {
+  const saved = await Blocks.create();
+  const jobs = new Map();
+  t.after(() => saved.close());
+  const pieces = await run([
+    `a=$(bh spawn bash -c 'echo live; until test -f go; do sleep .05; done; exit 9')`,
+    'bh wait -t 1 all && touch unexpected',
+    'touch go',
+    'bh wait -t 120 "$a"',
+    'bh wait -t 0 all',
+    'bh wait -t 2',
+  ], saved.dir, saved, undefined, .3, undefined, jobs);
+  assert.deepEqual(pieces.slice(1, 6).map(p => p.exit), [124, 0, 9, 2, 2]);
+  const message = await readFile(pieces[1].log, 'utf8');
+  assert.match(message, /timed out after 1s/);
+  assert.match(message, /\[002\] Elapsed: \d+s, last output: \d+s ago, 1 line/);
+  assert.match(message, /Check for hangs.*\n  tail "\$bh\/002\/log".*\n.*\n  bh wait -t 120 002/);
+  await assert.rejects(lstat(`${saved.dir}/unexpected`), { code: 'ENOENT' });
+});
+
+test('spawn returns IDs, wait suspends timeout, propagates failure and resumes normal Bash', async t => {
+  const saved = await Blocks.create();
+  const jobs = new Map();
+  t.after(() => saved.close());
+  const pieces = await run([
+    'cd scratch',
+    `a=$(bh spawn bash -c 'sleep .6; echo "$1"; exit 7' _ 'a b; $HOME')`,
+    `b=$(bh spawn bash -c 'sleep .7; touch finished')`,
+    'bh wait "$a" "$b" && touch unexpected',
+    'test -f finished && cat "$bh/$a/log" "$bh/$a/exit"',
+    'bh wait "$b" && echo ok',
+    'bh wait all',
+    'bh wait ZZZ',
+    'bh wait "$b" && sleep .6',
+  ], saved.dir, saved, undefined, .3, undefined, jobs);
+  assert.equal(pieces[3].exit, 7);
+  assert.equal(await readFile(pieces[4].log, 'utf8'), 'a b; $HOME\n7\n');
+  assert.equal(await readFile(pieces[5].log, 'utf8'), 'ok\n');
+  assert.equal(pieces[6].exit, 0);
+  assert.match(await readFile(pieces[7].log, 'utf8'), /Usage: bh wait/);
+  assert.equal(pieces[8].timeout, .3);
+  await jobs.get(pieces[8].log).done;
+  await assert.rejects(lstat(`${saved.dir}/scratch/unexpected`), { code: 'ENOENT' });
 });
 
 test('timeout backgrounds only the current statement and reports new numbered lines', async t => {
@@ -321,34 +357,12 @@ test('aaed rejects invalid patches before writing any changes', async t => {
   assert.equal(await readFile(pieces[2 + invalid.length].log, 'utf8'), '1\n2\n3\n');
 });
 
-test('rewind counts remaining input lines before parsing blocks or Bash', () => {
-  assert.deepEqual(parse("echo A\r\n#!bash\r\n\r\nif '\r\n#^3\r\necho B\r\n#^\r\necho C"), parse('echo A\necho C'));
-  assert.deepEqual(parse('cat <<EOF\n\\#^\n\\#^3\n #^\n#^2 text\nEOF')[0].lines,
-    ['cat <<EOF', '#^', '#^3', ' #^', '#^2 text', 'EOF']);
-  assert.throws(() => parse('echo first\n#^2'), /Cannot rewind/);
-  assert.throws(() => parse('echo first\n#^0'), /Cannot rewind/);
-});
-
-test('first Bash marker is optional, including before a parallel block', () => {
-  const script = 'cat <<EOF\n#!bash\nEOF\n#!bash\necho second';
-  const blocks = parse(script);
-  assert.deepEqual(blocks, parse('#!bash\n' + script));
-  assert.deepEqual(blocks.map(b => b.lines), [['cat <<EOF', '#!bash', 'EOF'], ['echo second']]);
-});
-test('retired exec and stop markers are not directives', () => {
-  for (const marker of ['#!exec', '#!exec 10sec', '#!stop'])
-    assert.equal(parse(marker)[0].mode, 'text');
-  assert.deepEqual(parse('#!bash\necho a\n#!exec\necho b')[0].lines, ['echo a', '#!exec', 'echo b']);
-  assert.equal(parse('#!wait [001]\ntext#!bash\n#!stop').some(b => b.mode === 'confirm'), false);
-});
-test('heredoc content cannot start parallel blocks or other directives', async t => {
-  const body = ['#!bash', 'touch unexpected', '#!exec', '#!history', '#!read secret', '#!jobs', '#!wait [001]'];
+test('former directives in heredocs remain literal Bash data', async t => {
+  const body = ['#!bash', 'touch unexpected', '#^', '#!wait [001]'];
   const lines = ["cat > example <<'EOF'", ...body, 'EOF'];
-  const blocks = parse(['#!bash', ...lines, '#!bash', 'echo ok'].join('\n'));
-  assert.deepEqual(blocks.map(b => b.lines), [lines, ['echo ok']]);
   const saved = await Blocks.create();
   t.after(() => saved.close());
-  await run(blocks[0].lines, saved.dir, saved);
+  await run(lines, saved.dir, saved);
   assert.equal(await readFile(`${saved.dir}/example`, 'utf8'), body.join('\n') + '\n');
   await assert.rejects(lstat(`${saved.dir}/unexpected`), { code: 'ENOENT' });
 });
@@ -368,31 +382,12 @@ test('cat writes and appends without echoing file contents', async t => {
   const [read] = await exec(['cat example']);
   assert.equal(await readFile(read.log, 'utf8'), 'one\n\nthree\n');
 });
-test('multiple heredocs, tab stripping, missing delimiters and non-heredoc shifts', () => {
-  for (const lines of [
-    ['cat <<A <<-"B"', '#!bash', 'A', '#!wait [001]', '\tB'],
-    ['echo $((1<<2))', 'echo "<<END"'],
-    ['if true; then', 'cat <<EOF', '#!bash', 'EOF', 'fi'],
-  ]) {
-    assert.deepEqual(parse(['#!bash', ...lines, '#!wait [001]'].join('\n')).map(b => b.lines), [lines, []]);
-  }
-  assert.equal(parse('#!bash\ncat <<END\n#!bash\necho data').length, 1);
-});
-
 test('Git Bash paths and arguments with spaces stay intact', async () => {
   const { gitPath, shellCommand } = await import('../bash.ts');
   assert.equal(gitPath('C:\\Users\\Test User\\output'), '/c/Users/Test User/output');
   const [program, argv] = shellCommand([], ['BH_SUMMARY_WORDS=one two'], ['printf', '%s', '$(echo secret)']);
   const { stdout } = await promisify(execFile)(program, argv);
   assert.equal(stdout, '$(echo secret)');
-});
-
-test('directives inside multiline shell strings are literal, not parallel jobs', () => {
-  for (const quote of ["'", '"', "$'"]) {
-    const lines = [`printf '%s\\n' ${quote}first`, '#!bash', 'echo hello', '#!read secret', `# end${quote.at(-1)}`];
-    const blocks = parse(['#!bash', ...lines, '#!bash', 'echo ok'].join('\n'));
-    assert.deepEqual(blocks.map(b => b.lines), [lines, ['echo ok']]);
-  }
 });
 
 test('cancellation stops native descendants before they can write', async t => {

@@ -127,8 +127,8 @@ test('keep batching and AFK with V-model but no mandatory mutation test', () => 
 </rules>`));
   assert.doesNotMatch(systemPrompt, /\[afk\]/);
   assert.match(systemPrompt, /3s\/statement/);
-  assert.match(systemPrompt, /check its log and code for hangs or infinite loops before using #!wait/);
-  assert.match(systemPrompt, /#\^3 erases three/);
+  assert.match(systemPrompt, /bh spawn .*bh wait/);
+  assert.doesNotMatch(systemPrompt, /#!bash|#!wait|#\^/);
   assert.ok(systemPrompt.includes("Combine bash calls: search code & test > write code fix & test fix, verify & test run, commit if all pass."));
   assert.ok(systemPrompt.includes("Combine all edits to each file in ONE aaed heredoc using ORIGINAL line numbers. Separate aaed runs can shift line numbers."));
   assert.doesNotMatch(systemPrompt, /Use `bh check/);
@@ -232,13 +232,10 @@ EOF`;
   assert.match(full, /\] \$ aaed test_durations\.py\n-2:2 {20}\|\n\[\w+\] \$ bh view /);
   assert.match(full, /1:1\n2:a\n3:b\n4:c\n5:d\n6:3/);
   const id = full.match(/\[(\w+)\] \$ aaed/)[1];
-  assert.match(await run(`cat "$bh/${id}"`), /\+2:a/);
+  assert.match(await run(`cat "$bh/${id}/log"`), /\+2:a/);
   assert.match(await run(`${input}\nbh view test_durations.py:1-2`), /\+2:a/);
   assert.match(await run(`${input}\nbh view test_durations.py`), /\+2:a[\s\S]*unchanged, already read/);
-  const corrected = await run("cd \"$tmp\"\ncat <<'EOF' > corrected\none\nEOF\ntouch unwanted\n#^2\ntwo\nEOF\ncat corrected && test ! -e unwanted && echo clean");
-  assert.match(corrected, /one\ntwo\nclean/);
-  await assert.rejects(run('touch "$tmp/unwanted"\n#^2'), /Cannot rewind/);
-  assert.match(await run('test ! -e "$tmp/unwanted" && echo clean'), /\nclean/);
+  assert.match(await run("echo kept\n#^2\n#!wait [001]\necho after"), /kept\n[\s\S]*after\n/);
   const replacement = await run(`cd "$SCRATCH"
 echo abcdefghijklmnopqrstuvwxyz > target
 seq 3 >> target
@@ -251,7 +248,7 @@ EOF`);
   assert.ok(replacement.endsWith(' 1:abcdefghijklmnopqrstu|\n*2:a long replacement that must not be clipped\n*3:second\n*4:third\n'));
   assert.doesNotMatch(replacement, /^-/m);
   const dirs = await run('true\ncd "$SCRATCH"\ntrue\n#!bash\ntrue');
-  assert.equal(dirs.split(process.cwd() + ' $ ').length, 3);
+  assert.equal(dirs.split(process.cwd() + ' $ ').length, 2);
   assert.match(dirs, /\] \$ cd .*?\n\[\w+\] .*scratch \$ true/);
 });
 test('Bash keeps both ends of large output but bh view and saved logs stay complete', async t => {
@@ -268,13 +265,13 @@ test('Bash keeps both ends of large output but bh view and saved logs stay compl
   const result = await run('seq 80000');
   assert.ok(result.includes('\n1\n2\n') && result.endsWith('\n80000\n'));
   assert.ok(!result.includes('\n40000\n'));
-  assert.match(result, /100\n… \[Full output: cat "\$bh\/002"\]\n79901\n/);
-  assert.ok((await run('rg "^" "$bh/002"')).includes('\n40000\n'));
-  assert.ok((await run('cat "$bh/002"')).includes('\n40000\n'));
-  assert.match(await run('bh history "seq 80000"'), /\[002\] exit=0 .*lines=80000 seq 80000/);
+  assert.match(result, /100\n… \[Full output: cat "\$bh\/001\/log"\]\n79901\n/);
+  assert.ok((await run('rg "^" "$bh/001/log"')).includes('\n40000\n'));
+  assert.ok((await run('cat "$bh/001/log"')).includes('\n40000\n'));
+  assert.match(await run('bh history "seq 80000"'), /\[001\] exit=0 .*lines=80000 seq 80000/);
   assert.match(await run('{ seq 201; false; }'), /100\n… \[Full output: .*?\n102\n/);
   assert.match(await run("printf '%16001s' x"), /Full output: .*?\n +x\n/);
-  const view = await run('bh view "$bh/002"');
+  const view = await run('bh view "$bh/001/log"');
   assert.ok(view.includes('\n40000:40000\n') && view.includes('\n80000:80000\n'));
   assert.doesNotMatch(view, /Full output:/);
   const pair = await run("seq 20000\nseq 30000");
@@ -288,17 +285,17 @@ test('Bash keeps both ends of large output but bh view and saved logs stay compl
   assert.doesNotMatch(ok, /\n1\n|#!read|log:/);
   assert.match(ok, /^success$/m);
   const okId = ok.match(/\[(\w+)\] .* \$/)[1];
-  assert.match(await run(`cat "$bh/${okId}"`), /\n2\n3/);
-  for (const suffix of ['', ' &']) {
-    let failure = await run(`bh check bash -c 'seq 20; echo stderr >&2; exit 7'${suffix}`);
-    const id = failure.match(/\[(\w+)\] .* \$/)[1];
-    if (suffix) failure += await run(`#!wait [${id}]`);
-    assert.ok(failure.includes(`cat "$bh/${id}"`), failure);
+  assert.match(await run(`cat "$bh/${okId}/log"`), /\n2\n3/);
+  for (const prefix of ['', 'bh spawn ']) {
+    let failure = await run(`${prefix}bh check bash -c 'seq 20; echo stderr >&2; exit 7'`);
+    const id = failure.match(prefix ? /\n(\w+)\n/ : /\[(\w+)\] .* \$/)[1];
+    if (prefix) failure += await run(`bh wait ${id}`);
+    assert.ok(failure.includes(`cat "$bh/${id}/log"`), failure);
     assert.match(failure, /\$\?=7/);
     assert.match(failure, /stderr +\|/);
     assert.doesNotMatch(failure, /log: |15 +\|/);
-    assert.ok((await run(`tail -2 "$bh/${id}"`)).includes('20\nstderr'));
-    assert.ok((await run(`cat "$bh/${id}"`)).includes('1\n2\n3\n'));
+    assert.ok((await run(`tail -2 "$bh/${id}/log"`)).includes('20\nstderr'));
+    assert.ok((await run(`cat "$bh/${id}/log"`)).includes('1\n2\n3\n'));
   }
 });
 
@@ -320,13 +317,12 @@ test('progress frames collapse in foreground and background results, not saved l
   assert.ok(fg.endsWith("final\n"));
   assert.doesNotMatch(fg, /\r/);
   assert.ok(fg.includes(` $ ${cmd.slice(0, 20)}…\n`));
-  assert.doesNotMatch(await run(`${cmd} | cmp - "$bh/002"`), /\$\?=/);
+  assert.doesNotMatch(await run(`${cmd} | cmp - "$bh/001/log"`), /\$\?=/);
   assert.match(await run("sleep 1"), /\n\[\w+\] [1-9]\d*sec\n$/);
   assert.match(await run('false'), /\$\?=1(?: \d+sec)?\n/);
-  const bg = await run(`${cmd} &`);
-  assert.match(bg, /Killed on session exit.*setsid -f/);
-  const id = bg.match(/\[(\w+)\] pid=/)[1];
-  const result = [bg, await run(`#!wait [${id}]`), ''].join('\n');
+  const bg = await run(`bh spawn ${cmd}`);
+  const id = bg.match(/\n(\w+)\n/)[1];
+  const result = [bg, await run(`bh wait ${id}`), ''].join('\n');
   assert.match(result, /\n1:second\n/);
   assert.match(result, /\n2:final\n/);
   assert.doesNotMatch(result, /\r/);
@@ -346,7 +342,7 @@ test('reload keeps running jobs, scratch files and saved output IDs', { timeout:
     return {
       run: async input => (await tool.execute('test', { input }, undefined, undefined, ctx)).content[0].text,
       async user(excludeFromContext) {
-        const command = 'cat "$bh/002"';
+        const command = 'cat "$bh/001/log"';
         const { operations } = hooks.user_bash({ command, excludeFromContext }, ctx);
         let output = '';
         const { exitCode } = await operations.exec(command, ctx.cwd, { onData: data => { output += data; } });
@@ -359,19 +355,19 @@ test('reload keeps running jobs, scratch files and saved output IDs', { timeout:
   const first = await start('startup');
   await first.run('echo before');
   assert.equal(await first.user(false), 'before\n');
-  const bg = await first.run('{ while [ ! -f "$tmp/go" ]; do sleep .02; done; echo finished; } &');
-  const id = bg.match(/\[(\w+)\] pid=/)[1];
+  const bg = await first.run(`bh spawn bash -c 'while [ ! -f "$tmp/go" ]; do sleep .02; done; echo finished'`);
+  const id = bg.match(/\n(\w+)\n/)[1];
   await first.stop('reload');
   const next = await start('reload');
   t.after(() => next.stop('quit'));
   assert.equal(await next.user(true), 'before\n');
   assert.ok((await next.run(':')).includes(`[background]\n[${id}] `));
   await next.run('touch "$tmp/go"');
-  await next.run(`#!wait [${id}]`);
-  assert.match(await next.run(`cat "$bh/${id}"`), /finished/);
-  assert.match(await next.run('cat "$bh/002"'), /before/);
+  await next.run(`bh wait ${id}`);
+  assert.match(await next.run(`cat "$bh/${id}/log"`), /finished/);
+  assert.match(await next.run('cat "$bh/001/log"'), /before/);
 });
-test('aborting #!wait leaves the job available for another wait', { timeout: 5000 }, async t => {
+test('aborting bh wait leaves the job available for another wait', { timeout: 5000 }, async t => {
   const hooks = {};
   let tool;
   install({
@@ -382,15 +378,15 @@ test('aborting #!wait leaves the job available for another wait', { timeout: 500
   await hooks.session_start();
   t.after(() => hooks.session_shutdown());
   const run = (input, signal) => tool.execute('test', { input }, signal, undefined, { cwd: process.cwd() });
-  const bg = await run('while [ ! -f "$tmp/go" ]; do sleep 0.05; done &');
-  const id = bg.content[0].text.match(/\[(\w+)\] pid=/)[1];
+  const bg = await run(`bh spawn bash -c 'while [ ! -f "$tmp/go" ]; do sleep 0.05; done'`);
+  const id = bg.content[0].text.match(/\n(\w+)\n/)[1];
   const controller = new AbortController();
-  const wait = run(`#!wait [${id}]`, controller.signal);
-  setImmediate(() => controller.abort());
+  const wait = run(`bh wait ${id}`, controller.signal);
+  setTimeout(() => controller.abort(), 150);
   await assert.rejects(wait, { name: 'AbortError' });
   assert.ok((await run(':')).content[0].text.includes(`[background]\n[${id}] `));
   await run('touch "$tmp/go"');
-  assert.doesNotMatch((await run(`#!wait [${id}]`)).content[0].text, /\$\?=/);
+  assert.match((await run(`bh wait ${id} && echo waited`)).content[0].text, /\nwaited\n/);
 });
 test('answer text tolerates silence but aborts repeated output', t => {
   const { emit, count } = stream(t, 'text');
@@ -473,7 +469,7 @@ test('user prompt includes pending BG output as a purgeable no-op Bash call', { 
   const send = () => hooks.before_agent_start[0]({ messageType: 'user', prompt: user.content }, ctx);
   const run = input => tool.execute('test', { input }, undefined, undefined, ctx);
   assert.equal(await send(), undefined);
-  await run('{ echo live; while [ ! -f "$tmp/go" ]; do sleep .02; done; sleep .1; echo done; } &');
+  await run(`bh spawn bash -c 'echo live; while [ ! -f "$tmp/go" ]; do sleep .02; done; sleep .1; echo done'`);
   const { message } = await send();
   assert.match(message.content, /^\[\w+\] \d+sec(?:\n|$)/);
   const messages = [user, { ...message, role: 'custom', timestamp: 2 }];
@@ -551,8 +547,8 @@ test('initial harness transcript stays visible and pinned; purge takes one statu
   assert.match(message.content, /== benchmark\/report.py/);
   assert.match(message.content, /aaed FILE <<'EOF'\n@@1i/);
   assert.doesNotMatch(message.content, /aaed - AI Agent Editor/);
-  assert.match(message.content, /^#!bash \[001\]\n/);
-  assert.match(message.content, /\[004\] \$ bh summary\n/);
+  assert.match(message.content, /^\[001\] .* \$ bh quick/);
+  assert.match(message.content, /\[003\] \$ bh summary\n/);
   assert.ok(render(message, { expanded: false }));
   const messages = [{ role: 'user', content: 'benchmark/report.py', timestamp: 1 },
     { ...message, role: 'custom', timestamp: 2 }];
@@ -561,14 +557,16 @@ test('initial harness transcript stays visible and pinned; purge takes one statu
   assert.deepEqual(first.map(m => m.role), ['user', 'assistant', 'toolResult']);
   assert.deepEqual(first[0], messages[0]);
   assert.equal(first[1].content[0].id, first[2].toolCallId);
-  assert.match(first[1].content[0].arguments.input, /^#!bash\nbh quick\n/);
+  assert.match(first[1].content[0].arguments.input, /^bh quick\n/);
   assert.equal(first[1].content[0].name, 'bash');
   const run = cmd => tool.execute('test', { input: cmd }, undefined, undefined, ctx);
+  await run('echo next-step > "$bh/note"');
   await run('echo before-purge');
   messages.push({ role: 'custom', customType: 'tool-purge', timestamp: 3 });
   const after = await context();
   assert.deepEqual(after.slice(0, 3), first);
   assert.match(after[3].content, /exit=0 .*echo before-purge/);
+  assert.match(after[3].content, /next-step/);
   await run('echo after-purge');
   assert.deepEqual(await context(), after);
   messages.push({ role: 'custom', customType: 'tool-purge', timestamp: 4 });

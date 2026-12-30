@@ -1,1 +1,1 @@
-Full stdout+stderr (including bh check): cat "$bh/002" for [002]. Chat: cat "$bh/chat/ID". Both survive purge. bh history [substring] lists recent commands; "$bh/index.jsonl" has details. cat, rg and bh view bypass preview clipping.
+$bh/ID/{cmd,log,pid,exit}: cat "$bh/002/log" for [002], including bh check. Chat: cat "$bh/chat/ID". Both survive purge. bh history [substring] lists recent commands. cat, rg and bh view bypass preview clipping.

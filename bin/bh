@@ -1,7 +1,40 @@
 #!/bin/bash
+case $1 in
+  spawn|wait)
+    op=$1; shift
+    usage='bh spawn COMMAND [ARG...]  (example: a=$(bh spawn npm test))'
+    [[ $op == wait ]] && usage='bh wait [-t SECONDS] ID... | all  (example: bh wait -t 120 002)'
+    if (( !$# )) || [[ ! $BH_COMMAND_ID ]]; then echo "Usage in Bash tool: $usage" >&2; exit 2; fi
+    if [[ $op == spawn ]]; then
+      printf -v cmd '%q ' "$@"
+      printf 'spawn:%s\n%s\0' "${cmd% }" "$PWD" >&8 || exit 2
+    else
+      limit=20
+      if [[ $1 == -t ]]; then
+        if (( $# < 3 )) || [[ ! $2 =~ ^[1-9][0-9]{0,6}$ ]] || (( $2 > 2147483 )); then
+          echo "Usage: $usage (1-2147483 seconds)" >&2; exit 2
+        fi
+        limit=$2; shift 2
+      fi
+      if [[ $* != all ]]; then
+        for id in "$@"; do
+          if [[ ! $id =~ ^[a-zA-Z0-9]{3,}$ ]]; then echo "Usage: $usage" >&2; exit 2; fi
+        done
+      fi
+      printf 'wait:%s:%s\0' "$limit" "$*" >&8 || exit 2
+    fi
+    IFS= read -r -u 9 reply || exit 2
+    if [[ $reply == error:* ]]; then echo "$reply. Usage: $usage" >&2; exit 2; fi
+    if [[ $reply == timeout:* ]]; then printf '%b\n' "${reply#timeout:}" >&2; exit 124; fi
+    if [[ $op == wait ]]; then exit "$reply"; fi
+    echo "$reply"
+    exit 0 ;;
+esac
 bin=$(cd "$(dirname "$0")" && pwd)
 export RIA_COMMAND_NAME=bh RIA_SILENCE=1 RIA_SELECTED_RUNTIME="$bin/ria.dist.rb"
-if [[ $# == 0 || $1 == -h || $1 == --help ]]; then
+if [[ $# == 0 || $1 == help || $1 == -h || $1 == --help ]]; then
+  echo 'bh spawn COMMAND [ARG...]                        Start a managed job and print its ID'
+  echo 'bh wait [-t SECONDS] ID... | all                 Wait up to 20s by default; timeout returns 124, jobs continue'
   exec "$bin/../run-ruby" -EUTF-8 -r"$bin/ria.dist.rb" -e '
     puts "bash-harness(bh)"
     Riafile.new(ARGV.first).commands.each_value do |item|

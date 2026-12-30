@@ -1,7 +1,7 @@
 import { parse as parseShell, walk, RedirOperator } from 'sh-syntax';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { existsSync, linkSync, readFileSync, statSync, truncateSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, statSync, truncateSync, watch, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { constants, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +39,7 @@ export type Job = {
   pid?: number; done: Promise<Piece[]>; cancel?: () => void;
   command: Exclude<Piece, string>; start: number; result?: Exclude<Piece, string>; notify: boolean;
 };
-export async function run(lines: string[], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 3, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>, agentBin?: string, initialWords?: string): Promise<Piece[]> {
+export async function run(lines: string[], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 3, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>, agentBin?: string, initialWords?: string, background = false): Promise<Piece[]> {
   const dir = await mkdtemp(join(tmpdir(), 'bash-harness-'));
   const script = join(dir, 'block');
   const marker = randomUUID();
@@ -48,11 +48,8 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
     const source = lines.join('\n') + '\n';
     const bytes = Buffer.from(source);
     let spans: { start: number; end: number; check?: boolean }[];
-    let background: number | undefined;
     try {
       const { stmts } = await parseShell(source);
-      const last = stmts.at(-1);
-      if (jobs && last?.background) background = last.semicolon.offset;
       spans = stmts.map(stmt => {
         let end = stmt.end;
         // Pipeline and empty-heredoc statement ends can precede the delimiter.
@@ -67,7 +64,6 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
       if (spans.some((s, i) => i && s.start < spans[i - 1].end)) throw Error('overlapping shell statements');
     } catch {
       // Bash remains the authority for syntax outside the parser's dialect.
-      background = undefined;
       spans = [{ start: 0, end: bytes.length - 1 }];
     }
     // A same-line semicolon list reports its final status (e.g. false; pwd).
@@ -88,8 +84,6 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
       for (const source of commands.slice(count)) pieces.push(`[---] $ ${source}\n`);
       pieces.push('[---] aborted.\n');
     }
-    // Keep the shell in the foreground of its supervisor, not of the tool call.
-    if (background !== undefined) bytes[background] = 32;
     const mark = `_bh_${marker.replaceAll('-', '')}`;
     // Reserve the original stdout/stdin for boundary notifications and acknowledgements.
     // Open the first log before parsing the user code so syntax diagnostics are captured.
@@ -108,6 +102,7 @@ ${mark}() {
   IFS= builtin read -r -u 9 _bh_reply || exit 1
   if [[ -z "$_bh_reply" ]]; then exit "$1"; fi
   _bh_id=$_bh_reply
+  export BH_COMMAND_ID=$_bh_reply
   if [[ "$2" != 0 ]]; then
     exec ${redirect('$_bh_reply')}
   fi
@@ -161,9 +156,11 @@ ${mark}() {
         catch (e: any) { if (e.code !== 'ESRCH') throw e; }
       }
     }
+    let waiting = false;
     const cancel = () => stop('cancelled');
-    const abort = () => detach('cancelled');
-    const timer = setTimeout(() => detach('timeout'), seconds * 1000);
+    const abort = () => waiting ? cancel() : detach('cancelled');
+    const startTimer = () => setTimeout(() => detach('timeout'), seconds * 1000);
+    let timer = startTimer();
     function detach(why: 'timeout' | 'cancelled' | 'background') {
       if (detached || reason || child.exitCode !== null || child.signalCode !== null) return;
       if (!jobs || initialWords !== undefined || !records.length) return stop(why);
@@ -186,7 +183,7 @@ ${mark}() {
         truncateSync(record.log, limit);
       }
       // A standalone bh check already wrote its unabridged log here.
-      const full = join(saved.dir, 'bh', basename(record.log));
+      const full = join(saved.dir, 'bh', basename(record.log), 'log');
       if (!existsSync(full)) linkSync(record.log, full);
       const data = readFileSync(record.log);
       record.size = data.length;
@@ -221,6 +218,74 @@ ${mark}() {
       signal?.removeEventListener('abort', abort);
     }
 
+    function publish(id: string, command: string, check?: boolean) {
+      const path = join(saved.dir, 'bh', id);
+      mkdirSync(path);
+      writeFileSync(join(path, 'pid'), `${windows ? shellPid : pid}\n`);
+      writeFileSync(join(path, 'cmd'), command + '\n');
+      const log = join(output, id);
+      writeFileSync(log, '', { flag: 'a' });
+      if (!check) linkSync(log, join(path, 'log'));
+    }
+    function complete(record: Boundary, code: number) {
+      writeFileSync(join(saved.dir, 'bh', basename(record.log), 'exit'), `${code}\n`);
+    }
+
+    // bh spawn/wait use the same request/ack stream as statement boundaries.
+    async function request(message: string, closed: Promise<number>) {
+      if (!jobs) return 'error: job management unavailable';
+      if (message.startsWith('spawn:')) {
+        const split = message.indexOf('\n');
+        const command = message.slice(6, split);
+        const path = message.slice(split + 1);
+        const cwd = windows ? path.replace(/^\/([a-z])\//i, '$1:/') : path;
+        const [piece] = await run([command], cwd, saved, undefined, seconds, undefined, jobs, agentBin, undefined, true);
+        return typeof piece === 'string' || !piece ? 'error: spawn failed' : basename(piece.log);
+      }
+      const current = records.at(-1)?.log;
+      const [, limit, ids] = message.split(':');
+      const targets = ids === 'all'
+        ? [...jobs].filter(([log, job]) => log !== current && !job.result).map(([log]) => basename(log))
+        : ids.split(' ');
+      const pending = [];
+      for (const id of targets) {
+        const log = join(output, id);
+        const job = jobs.get(log);
+        const exit = join(saved.dir, 'bh', id, 'exit');
+        if (job && log !== current) pending.push(job.done.then(() => job.result!.exit));
+        else if (existsSync(exit)) pending.push(Number(readFileSync(exit, 'utf8')));
+        else return `error: cannot wait for ${id}`;
+      }
+      waiting = true;
+      clearTimeout(timer);
+      const deadline = Promise.withResolvers<null>();
+      const timeout = setTimeout(() => deadline.resolve(null), Number(limit) * 1000);
+      const codes = await Promise.race([Promise.all(pending), closed.then(() => []), deadline.promise]);
+      clearTimeout(timeout);
+      waiting = false;
+      if (!detached) timer = startTimer();
+      if (codes === null) {
+        const details = [`Wait timed out after ${limit}s. Unfinished jobs continue.`];
+        const logs = [];
+        for (const id of targets) {
+          const log = join(output, id);
+          const job = jobs.get(log);
+          if (!job || job.result) continue;
+          const age = (ms: number) => Math.floor((Date.now() - ms) / 1000);
+          const data = readFileSync(log, 'utf8');
+          const last = data ? `${age(statSync(log).mtimeMs)}s ago` : 'none';
+          const lines = data ? data.split('\n').length - Number(data.endsWith('\n')) : 0;
+          details.push(`[${id}] Elapsed: ${age(job.start)}s, last output: ${last}, ${lines} line${lines === 1 ? '' : 's'}`);
+          logs.push(`"$bh/${id}/log"`);
+        }
+        details.push('Check for hangs, bugs or unexpected behavior before waiting longer:',
+          `  tail ${logs.join(' ')}`, 'If running as expected:',
+          `  bh wait -t ${Math.min(2147483, Math.max(120, Number(limit) * 2))} ${targets.join(' ')}`);
+        return 'timeout:' + details.join('\\n');
+      }
+      return String(codes.find(code => code !== 0) ?? 0);
+    }
+
     async function finish(): Promise<Piece[]> {
       let pending = '', stderr = '';
       child.stderr.setEncoding('utf8').on('data', data => { stderr += data; });
@@ -243,9 +308,18 @@ ${mark}() {
           if (reason) continue;
           pending += chunk;
           if (!pending.endsWith('\0')) continue;
+          if (pending.startsWith('spawn:') || pending.startsWith('wait:')) {
+            const reply = await request(pending.slice(0, -1), closed);
+            pending = '';
+            if (!child.stdin.destroyed) child.stdin.write(reply + '\n');
+            continue;
+          }
           const previous = records.at(-1);
           // The next statement is blocked on stdin until we check the previous output.
-          if (previous) measure(previous);
+          if (previous) {
+            measure(previous);
+            if (!detached && !reason) complete(previous, Number(pending.split(':', 2)[1]));
+          }
           if (reason) continue;
           // A detached statement finished. Exit without starting the next one.
           if (detached) {
@@ -256,19 +330,14 @@ ${mark}() {
           const sep = pending.indexOf(':', first + 1);
           shellPid = Number(pending.slice(0, first));
           if (previous) ids.push(saved.nextId());
-          // Publish live output before releasing the shell. Checks write their own full log.
-          if (!spans[records.length].check) {
-            const log = join(output, ids[records.length]);
-            writeFileSync(log, '', { flag: 'a' });
-            linkSync(log, join(saved.dir, 'bh', ids[records.length]));
-          }
+          publish(ids[records.length], commands[records.length], spans[records.length].check);
           records.push({ pid: pid!, previousStatus: Number(pending.slice(first + 1, sep)),
             cwd: pending.slice(sep + 1, -1), start: Date.now() / 1000,
             log: join(output, ids[records.length]), size: 0, lines: 0 });
           pending = '';
           timer.refresh();
           child.stdin.write(ids.at(-1) + '\n');
-          if (background !== undefined && records.length === commands.length) {
+          if (background) {
             detach('background');
           } else if (progress) {
             const pieces = piecesFor(records);
@@ -285,12 +354,15 @@ ${mark}() {
         stop('cancelled');
       }
       if (!records.length && statSync(join(output, ids[0]), { throwIfNoEntry: false })?.size) {
+        publish(ids[0], commands[0] ?? source);
         records.push({ pid: pid!, previousStatus: 0, cwd, start: Date.now() / 1000,
           log: join(output, ids[0]), size: 0, lines: 0 });
       }
       if (records.length) measure(records.at(-1)!);
       if (reason === 'timeout') code = 124;
       if (reason === 'output-limit') code = 125;
+      if (records.length) complete(records.at(-1)!, code);
+      if (signal?.aborted && !detached && reason === 'cancelled' && jobs) signal.throwIfAborted();
       const pieces = piecesFor(records, code, Date.now() / 1000, reason);
       saved.record(detached ? pieces.slice(-1) : pieces);
       if (!detached && records.length) appendSkipped(pieces, records.length);

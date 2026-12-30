@@ -1,4 +1,4 @@
-Write raw Bash. Optional #!bash starts a parallel block; directives alone at column one. Statements run sequentially per shell; nonzero continues (use &&). Never run find /.
-3s/statement (#!bash 100sec overrides): timeout backgrounds it, skips rest. 1 MiB stops block.
-001 repeats block 001. ${logsPrompt}
+Write raw Bash. Statements run sequentially; nonzero continues (use &&). Never run find /.
+3s/statement: timeout backgrounds it and skips the rest. 1 MiB stops execution.
+${logsPrompt}
 Purge keeps user messages, brief replies and initial Bash, not progress.

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { appendFileSync, linkSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -35,7 +35,6 @@ export function jobSummary(jobs: Map<string, Job>) {
 const digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' + (process.platform === 'linux' ? 'abcdefghijklmnopqrstuvwxyz' : '');
 
 export class Blocks {
-  private ids = new Set<string>();
   readonly dir: string;
   constructor(dir: string) {
     this.dir = dir;
@@ -53,12 +52,6 @@ export class Blocks {
     id = id.padStart(3, '0');
     return id;
   }
-  async save(lines: string[]) {
-    const id = this.nextId();
-    this.ids.add(id);
-    await writeFile(join(this.dir, id), lines.join('\n') + '\n', { mode: 0o700 });
-    return id;
-  }
   private get indexPath() { return join(this.dir, 'output', 'index.jsonl'); }
 
   record(pieces: Piece[]) {
@@ -69,10 +62,5 @@ export class Blocks {
     if (rows.length) appendFileSync(this.indexPath, rows.join('\n') + '\n');
   }
 
-  resolve(path: string) {
-    const output = /^\[([0-9A-Za-z]{3,})\]$/.exec(path);
-    if (output) return join(this.dir, 'output', output[1]);
-    return this.ids.has(path) ? join(this.dir, path) : path;
-  }
   close() { return rm(this.dir, { recursive: true, force: true }); }
 }

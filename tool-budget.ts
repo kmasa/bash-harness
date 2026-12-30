@@ -118,7 +118,7 @@ export function toolBudget(messages: AgentMessage[], limit: number,
   }
   if (hasOutputs) kept.push({
     role: 'custom', customType: 'tool-refs', display: false, timestamp: messages[cutoff - 1].timestamp,
-    content: 'Earlier Bash output: bh history or cat "$bh/ID".',
+    content: 'Earlier Bash output: bh history or cat "$bh/ID/log".',
   });
   const boundaryIndex = kept.length;
   kept.push(...messages.slice(cutoff));

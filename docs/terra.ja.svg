@@ -7,8 +7,8 @@
   <text x="930" y="36" text-anchor="end" font-size="18" fill="#b0bed0">各 5 回の中央値</text>
   <g font-size="38" font-weight="bold">
     <text x="28" y="89">12 <tspan fill="#5eead4">→ 3 ターン</tspan></text>
-    <text x="385" y="89">79 秒 <tspan fill="#5eead4">→ 47 秒</tspan></text>
-    <text x="930" y="89" text-anchor="end" fill="#5eead4">コスト −28%</text>
+    <text x="385" y="89">74 秒 <tspan fill="#5eead4">→ 52 秒</tspan></text>
+    <text x="930" y="89" text-anchor="end" fill="#5eead4">コスト −27%</text>
   </g>
   <path d="M28 114H932" stroke="#344559"/>
   <g font-size="20">
@@ -16,21 +16,21 @@
 <text x="28" y="153">stock-pi</text>
 <rect x="195" y="137" width="320" height="16" rx="4"/>
 <text x="640" y="153" text-anchor="end">12 ターン</text>
-<text x="755" y="153" text-anchor="end">79 秒</text>
-<text x="930" y="153" text-anchor="end">$0.026674</text>
+<text x="755" y="153" text-anchor="end">74 秒</text>
+<text x="930" y="153" text-anchor="end">$0.025989</text>
 </g>
     <g fill="#83bafa">
 <text x="28" y="196">BH / JSON</text>
 <rect x="195" y="180" width="80" height="16" rx="4"/>
 <text x="640" y="196" text-anchor="end">3 ターン</text>
-<text x="755" y="196" text-anchor="end">57 秒</text>
-<text x="930" y="196" text-anchor="end">$0.021243</text>
+<text x="755" y="196" text-anchor="end">56 秒</text>
+<text x="930" y="196" text-anchor="end">$0.019874</text>
 </g>
     <g fill="#5eead4">
 <text x="28" y="239">BH / Freeform</text>
 <rect x="195" y="223" width="80" height="16" rx="4"/>
 <text x="640" y="239" text-anchor="end">3 ターン</text>
-<text x="755" y="239" text-anchor="end">47 秒</text>
-<text x="930" y="239" text-anchor="end">$0.019167</text>
+<text x="755" y="239" text-anchor="end">52 秒</text>
+<text x="930" y="239" text-anchor="end">$0.018940</text>
 </g>
 </g></g></svg>

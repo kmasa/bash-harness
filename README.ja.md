@@ -32,7 +32,7 @@ pi install npm:bash-harness
 - OpenAI Responses のカスタムツールを使い、改行や引用符を JSON 用にエスケープする処理をなくす
 - JSON 版との違いは入力形式のみ。まとめて実行する仕組みや出力の保存は共通
 
-**Esc で待機をやめても、処理は続きます。** フォアグラウンドで実行中の文はバックグラウンドに移り、同じブロックの後続の文はスキップされます。`#!wait` 中の Esc は待機だけを中断します。別の作業を進めてから、自動通知の ID を使い、`#!wait [002]` のように再び待てます。[ジョブの確認と停止](USAGE.ja.md#バックグラウンドジョブと制限)
+**Esc で待機をやめても、処理は続きます。** フォアグラウンドで実行中の文はバックグラウンドに移り、同じブロックの後続の文はスキップされます。`bh wait` 中の Esc は待機だけを中断します。別の作業を進めてから、自動通知の ID を使い、`bh wait 002` のように再び待てます。[ジョブの確認と停止](USAGE.ja.md#バックグラウンドジョブと制限)
 
 **実例：Bash の中で [`aaed`](aaed/README.md) を使い、Python のテストを追加**
 
@@ -41,13 +41,12 @@ pi install npm:bash-harness
 JSON — 改行は `\n`、Python の引用符は `\"`
 
 ```json
-{"input":"#!bash\naaed tests/test_durations.py <<'EOF'\n@@30i\n    def test_signed_durations(self) -> None:\n        self.assertEqual(parse_duration(\"-0h30m\"), timedelta(minutes=-30))\n        self.assertEqual(parse_duration(\"-0s\"), timedelta(0))\nEOF"}
+{"input":"aaed tests/test_durations.py <<'EOF'\n@@30i\n    def test_signed_durations(self) -> None:\n        self.assertEqual(parse_duration(\"-0h30m\"), timedelta(minutes=-30))\n        self.assertEqual(parse_duration(\"-0s\"), timedelta(0))\nEOF"}
 ```
 
 Freeform — 改行も引用符もそのまま
 
 ```bash
-#!bash
 aaed tests/test_durations.py <<'EOF'
 @@30i
     def test_signed_durations(self) -> None:
@@ -93,7 +92,7 @@ Pebble では同期失敗時に処理が待ち続ける問題を再現し、待�
 
 ## ベンチマーク
 
-全4モデルで BH 0.6.2 を計測しました。
+全4モデルで BH 0.7.0 を計測しました。
 
 - 比較する 3 構成：標準 Pi（`stock-pi`）、BH / JSON、BH / Freeform
 - 数値は各 5 回の中央値。棒の長さは課題・モデルごとに `stock-pi` を基準に表示
@@ -112,13 +111,12 @@ Pebble では同期失敗時に処理が待ち続ける問題を再現し、待�
 
 - [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) の2課題を各モデル・各構成で5回ずつ実行
 - 環境：Pi 1.10.0、OpenAI Responses、推論強度 medium
-- AFK オフ、最大 24 並列。計測バッチ（標準 Pi / BH）：Luna: 20261230-042723 / 20261230-042723; Terra: 20261230-042723 / 20261230-042723; Sol: 20261230-042723 / 20261230-042723; Astra: 20261230-042723 / 20261230-042723
+- AFK オフ、最大 24 並列。計測バッチ（標準 Pi / BH）：Luna: 20261230-093128 / 20261230-093128; Terra: 20261230-093128 / 20261230-093128; Sol: 20261230-093128 / 20261230-093128; Astra: 20261230-093128 / 20261230-093128
 - BH の比較条件：プロンプトと実行処理を揃え、入力形式のみ変更
 - 不合格の回も含め、指標ごとに中央値を算出
 - 採点した試行内の再試行待ち時間は所要時間に含め、エラー応答はターン数に含めない
-- API 中断で未採点の 1 件だけを同条件で再計測し、中断分を除き再計測結果を集計（不合格は再計測なし）：Luna / BH JSON / リファクタリング / #4
 - 推定コスト：Pi の記録値（実際の請求額とは異なる場合あり）
-- 合格数：バグ修正: stock Pi 19/20, BH / JSON 20/20, BH / Freeform 20/20; リファクタリング: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20
+- 合格数：バグ修正: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20; リファクタリング: stock Pi 20/20, BH / JSON 19/20, BH / Freeform 20/20
 
 </details>
 

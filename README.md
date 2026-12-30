@@ -32,7 +32,7 @@ pi install npm:bash-harness
 - OpenAI Responses custom tools let the model use literal line breaks and quotes.
 - Only the input format changes. Batching, parallel execution, and saved output work the same way.
 
-**Press Esc to stop waiting without stopping the work.** The running foreground statement moves to the background, and BH skips the remaining statements in that block. During `#!wait`, Esc cancels only the wait. You can work on something else, then use the ID from the automatic background update in `#!wait [002]` to resume waiting. [Checking and stopping jobs](USAGE.md#background-jobs-and-limits)
+**Press Esc to stop waiting without stopping the work.** The running foreground statement moves to the background, and BH skips the remaining statements in that block. During `bh wait`, Esc cancels only the wait. You can work on something else, then use the ID from the automatic background update in `bh wait 002` to resume waiting. [Checking and stopping jobs](USAGE.md#background-jobs-and-limits)
 
 **Example: adding a Python test with [`aaed`](aaed/README.md) inside Bash**
 
@@ -41,13 +41,12 @@ These examples show the same patch in both input formats.
 JSON — line breaks become `\n` and Python quotes become `\"`:
 
 ```json
-{"input":"#!bash\naaed tests/test_durations.py <<'EOF'\n@@30i\n    def test_signed_durations(self) -> None:\n        self.assertEqual(parse_duration(\"-0h30m\"), timedelta(minutes=-30))\n        self.assertEqual(parse_duration(\"-0s\"), timedelta(0))\nEOF"}
+{"input":"aaed tests/test_durations.py <<'EOF'\n@@30i\n    def test_signed_durations(self) -> None:\n        self.assertEqual(parse_duration(\"-0h30m\"), timedelta(minutes=-30))\n        self.assertEqual(parse_duration(\"-0s\"), timedelta(0))\nEOF"}
 ```
 
 Freeform — line breaks and quotes stay intact:
 
 ```bash
-#!bash
 aaed tests/test_durations.py <<'EOF'
 @@30i
     def test_signed_durations(self) -> None:
@@ -93,7 +92,7 @@ Review changed 98 of 102 patches. Partial scores rose on 7 tasks, stayed flat on
 
 ## Benchmarks
 
-BH versions: 0.6.2 for all four models.
+BH versions: 0.7.0 for all four models.
 
 - Each value is the median of five runs. Bars are relative to `stock-pi` for each task and model.
 - Each model response counts as one turn, including the final answer. Parallel tool calls in the same response count as one turn.
@@ -111,13 +110,12 @@ BH versions: 0.6.2 for all four models.
 
 - Two [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) tasks, five runs per model, setup, and task.
 - Pi 1.10.0, OpenAI Responses, medium reasoning effort.
-- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261230-042723 / 20261230-042723; Terra: 20261230-042723 / 20261230-042723; Sol: 20261230-042723 / 20261230-042723; Astra: 20261230-042723 / 20261230-042723
+- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261230-093128 / 20261230-093128; Terra: 20261230-093128 / 20261230-093128; Sol: 20261230-093128 / 20261230-093128; Astra: 20261230-093128 / 20261230-093128
 - Both BH modes used the same prompt and execution logic. Only the input format differed.
 - Medians were calculated separately for each metric, including failed runs.
 - Elapsed time includes retry delays within a scored run. API errors do not count as turns.
-- API interruptions: reran only the 1 ungraded attempts under the same settings. Only replacements were counted; graded failures were not rerun. Luna / BH JSON / refactoring / #4
 - Costs are Pi estimates, not billed amounts.
-- Bug fix: stock Pi 19/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20
+- Bug fix: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 19/20, BH / Freeform 20/20
 
 </details>
 

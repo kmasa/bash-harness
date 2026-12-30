@@ -45,8 +45,8 @@ cmd 'skill' do # Show the bash-harness usage guide
     Use bh gcheck for git status --short, diff --stat and diff --check. For other output pipe to bh clipout [LINES] [WIDTH] (negative lines = tail).
     Use only aaed for patches. See aaed --help.
 
-    End the last statement with & to return with a PID instead of waiting. For long checks run bh check COMMAND... & then use #!wait [002] with the returned statement ID instead of polling "$bh/002" (live or saved stdout+stderr).
-    Detached completions appear once on a subsequent harness result. Running jobs report progress automatically. bh history [substring] shows the last 40 matching completed commands (first line, case-sensitive); session index: "$bh/index.jsonl". Use cat "$bh/ID" for output.
+    a=$(bh spawn npm test) starts a job. bh wait "$a" && echo passed waits for success. bh wait all waits for running jobs.
+    Updates appear on subsequent harness results. tail "$bh/002/log" reads live or saved output. bh history [substring] shows completed commands.
   GUIDE
 end
 
@@ -111,6 +111,15 @@ already_read = lambda do |path|
 end
 
 status = lambda do
+  if ENV['bh']
+    note = File.join(ENV['bh'], 'note')
+    puts File.read(note) if File.file?(note)
+    Dir.glob(File.join(ENV['bh'], '*', 'cmd')).each do |cmd|
+      dir = File.dirname(cmd)
+      next if File.basename(dir) == ENV['BH_COMMAND_ID'] || File.exist?(File.join(dir, 'exit'))
+      puts "[#{File.basename(dir)}] running #{File.open(cmd, &:gets)}"
+    end
+  end
   git = begin
     IO.popen({'LC_ALL' => 'C'}, ['git', 'status', '-sb'], err: [:child, :out], &:read)
   rescue Errno::ENOENT
@@ -131,7 +140,7 @@ status = lambda do
   end
 end
 
-cmd 'status' do # Show Git status, diff stats and the last five commands
+cmd 'status' do # Show note, running jobs, Git status, diff stats and the last five commands
   Dir.chdir(here) { status.call }
 end
 
@@ -338,13 +347,13 @@ end
 cmd 'check', opt: '<COMMAND> [<ARGV...>]' do |command, argv| # Save full output; show log reference and last 5 lines only on failure
   require 'tempfile'
   id = ENV.delete('BH_CHECK_ID')
-  log = id ? File.open(File.join(ENV.fetch('bh'), id), 'w+', 0600) : Tempfile.create(['check-', '.log'], ENV['SCRATCH'])
+  log = id ? File.open(File.join(ENV.fetch('bh'), id, 'log'), 'w+', 0600) : Tempfile.create(['check-', '.log'], ENV['SCRATCH'])
   system([command, command], *argv, chdir: here, out: log, err: [:child, :out])
   status = $?
   if status.success?
     puts 'success'
   else
-    puts(id ? %Q(cat "$bh/#{id}") : "log: #{log.path}")
+    puts(id ? %Q(cat "$bh/#{id}/log") : "log: #{log.path}")
     log.rewind
     clip.call(log, -5, 40, true)
   end

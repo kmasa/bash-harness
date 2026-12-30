@@ -7,15 +7,14 @@ import { deflateRawSync } from 'node:zlib';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { existsSync, linkSync, readdirSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, rename } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { estimateTokens, createReadToolDefinition, detectSupportedImageMimeTypeFromFile } from '@earendil-works/pi-coding-agent';
 import type { ExtensionAPI, ExtensionContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { reportOverlay, panel, renderInput, renderTranscript, type Row } from './tui.ts';
-import { parse } from './protocol.ts';
-import { Blocks, jobSummary, newJobLines } from './history.ts';
+import { Blocks, jobSummary } from './history.ts';
 import { collapseCarriageReturns } from './oppi/extension/oppi.ts';
 import { run, shellCommand, shellPath, type Piece, type Job } from './bash.ts';
 
@@ -54,11 +53,9 @@ const bashPrompt = promptText('bash').replace('${logsPrompt}', () => logsPrompt)
 const prompt = (mode: Mode) => mode === 'append' ? `${bashPrompt}
 ${backgroundPrompt}
 ${editPrompt}
-` : `Use the bash tool for shell commands and local file operations. Other extension tools may be used directly. Write Bash directly. The first #!bash is optional; use #!bash on its own line to start another parallel block. Put directives at column one with real newlines, no fences or prose. Answer normally outside the tool.
-#!bash or #!bash 100sec: Bash script; never run \`find /\` (search from the filesystem root); comments start with #. One shell per block. Each command has a separate timeout (default 3sec). A normal nonzero status does not stop later commands. A foreground timeout backgrounds that statement and skips the rest. Output-limit stops abort the remaining commands. Use && for dependent commands. Within a block commands are sequential; separate blocks run in parallel in the same filesystem. Foreground results arrive in source order before your next turn. Do not assume execution order across blocks.
-Each Bash block is saved as an executable on this session's PATH. In a later Bash block, run 001 to repeat block 001 at the current pwd. The file contains the block's Bash source only. IDs are not restored on restart.
+` : `Use the bash tool for shell commands and local file operations. Other extension tools may be used directly.
+${bashPrompt}
 ${backgroundPrompt}
-${logsPrompt}
 ${editPrompt}
 Do not emit a shell prompt. Each statement ends with its exit status and elapsed time. ${mode === 'pin-only' ? 'Only cat output is visible.' : ''} Combined visible output over 400,000 bytes is omitted. Per command, exceeding 1 MiB stops the command (exit=125), keeping the first 1 MiB.
 `;
@@ -382,16 +379,6 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
     const state = id && reloads.get(id);
     if (state && id) {
       ({ saved, jobs, outputRefs } = state);
-      const dir = resolve(saved.dir, 'bh');
-      if (!existsSync(dir)) {
-        mkdirSync(resolve(dir, 'chat'), { recursive: true });
-        for (const name of readdirSync(resolve(saved.dir, 'output'))) {
-          if (!/^[0-9A-Za-z]{3,}$/.test(name)) continue;
-          const file = resolve(saved.dir, 'output', name);
-          linkSync(existsSync(`${file}.check`) ? `${file}.check` : file, resolve(dir, name));
-        }
-      }
-      if (!existsSync(resolve(dir, 'index.jsonl'))) linkSync(resolve(saved.dir, 'output/index.jsonl'), resolve(dir, 'index.jsonl'));
       reloads.delete(id);
     } else {
       saved = await Blocks.create();
@@ -430,7 +417,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
     memo?.refresh();
     const names = [...new Set(event.prompt.match(/(?:[\w.-]+\/)*[\w.-]+\.(?:rb|py|c|h|cc|cpp|cxx|hpp|hh|hxx|cs|[cm]?[tj]s|[tj]sx)\b/gi))];
     const words = [...new Set(event.prompt.toLowerCase().match(/[a-z_]\w*/g))].join(' ').slice(0, 20000);
-    const input = ['#!bash', 'bh quick', ...(names.length ? [`bh summary ${names.join(' ')}`] : []), 'bh summary'].join('\n');
+    const input = ['bh quick', ...(names.length ? [`bh summary ${names.join(' ')}`] : []), 'bh summary'].join('\n');
     const result = await tool.execute('bh_initial', { input }, undefined, undefined, ctx, words);
     const text = result.content.find(c => c.type === 'text')!.text;
     if (names.length && text.length <= 20000) {
@@ -586,7 +573,7 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
   const tool = {
     name: 'bash',
     label: 'Bash',
-    description: mode === 'append' ? 'Run Bash commands. Separate parallel blocks with #!bash. Output: "$bh/<ID>".' : `Run Bash commands or use #!bash, #!wait directives.`,
+    description: 'Run raw Bash commands. Output: "$bh/<ID>/log".',
     parameters,
     constrainedSampling: { type: 'grammar', variants: { openai_regex: String.raw`[\s\S]+` } },
     renderShell: 'self',
@@ -605,142 +592,97 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
       return panel(renderTranscript(text, rows, expanded), ctx.outputPad, isPartial);
     },
     async execute(_id, { input }, signal, update, ctx: ExtensionContext, initialWords?: string) {
-      const blocks = parse(input);
-      if (!blocks.length || blocks.some(b => b.mode === 'text')) throw new Error('Expected raw harness directives');
-      if (blocks.some(b => b.mode === 'bash') && ctx.sessionManager?.getBranch)
+      if (ctx.sessionManager?.getBranch)
         syncChat(resolve(saved.dir, 'bh/chat'), ctx.sessionManager.getBranch());
-      const ids = await Promise.all(blocks.map(b => b.mode === 'bash' ? saved.save(b.lines) : undefined));
-      const headers = blocks.map((b, i) => b.mode === 'bash' ? `${b.marker} [${ids[i]}]` :
-        b.marker ?? `#!${b.mode} ${b.wait}`);
-      const results: Piece[][] = blocks.map((b, i) => [headers[i] + '\n' + b.lines.join('\n')]);
       const logs = new Map<string, Promise<string>>();
       function log(file: string) {
         if (!logs.has(file)) logs.set(file, readFile(file, 'utf8'));
         return logs.get(file)!;
       }
-      let pending = blocks.filter(b => b.mode === 'bash' || b.wait).length;
-      const waitStarted = Date.now();
       let revision = 0;
-      function show(i: number, pieces: Piece[]) {
-        results[i] = [headers[i] + '\n', ...pieces];
-        if (!pending || !update || !ctx.hasUI || signal?.aborted) return;
+      function show(pieces: Piece[]) {
+        if (!update || !ctx.hasUI || signal?.aborted) return;
         const current = ++revision;
-        format(results.slice()).then(snapshot => {
+        format(pieces).then(snapshot => {
           if (current === revision && !signal?.aborted) update(snapshot);
         }).catch(() => {}); // A preview must not interrupt execution.
       }
+      let pieces: Piece[];
       try {
-        await Promise.all(blocks.map(async (b, i) => {
-          if (b.wait) {
-            const log = saved.resolve(b.wait);
-            const job = jobs.get(log);
-            if (!job) throw new Error(`No background job ${b.wait}`);
-            if (!job.result) show(i, [job.command]);
-            signal?.throwIfAborted();
-            const interrupted = Promise.withResolvers<never>();
-            const abort = () => interrupted.reject(signal!.reason);
-            signal?.addEventListener('abort', abort);
-            let pieces: Piece[];
-            try {
-              pieces = await Promise.race([job.done, interrupted.promise]);
-            } finally {
-              signal?.removeEventListener('abort', abort);
-            }
-            pending--;
-            show(i, pieces);
-            return;
-          }
-          if (b.mode !== 'bash') return;
-          const progress = update && ctx.hasUI ? (pieces: Piece[]) => show(i, pieces) : undefined;
-          const pieces = await run(b.lines, ctx.cwd, saved, signal, initialWords === undefined ? b.seconds : 3, progress, jobs, agentBin, initialWords);
-          pending--;
-          show(i, pieces);
-        }));
+        pieces = await run(input.split(/\r?\n/), ctx.cwd, saved, signal, 3, update && ctx.hasUI ? show : undefined, jobs, agentBin, initialWords);
       } finally {
         revision++;
       }
-      const result = await format(results);
-      for (const block of blocks) {
-        if (!block.wait) continue;
-        const job = jobs.get(saved.resolve(block.wait))!;
-        job.notify = false;
-        job.shownLines = job.result?.lines;
-      }
+      const result = await format(pieces);
       const notices = jobSummary(jobs);
       if (notices) result.content[0].text += `\n\n[background]\n${notices}`;
       return result;
 
-      async function format(results: Piece[][]) {
-        const bytes = results.flat().reduce((sum, p) => sum + (typeof p === 'string' || (mode === 'pin-only' && !p.pin) ? 0 : p.size), 0);
+      async function format(pieces: Piece[]) {
+        const bytes = pieces.reduce((sum, p) => sum + (typeof p === 'string' || (mode === 'pin-only' && !p.pin) ? 0 : p.size), 0);
         const omit = mode !== 'append' && bytes > 400_000; // 4 bytes/token, 100k estimated tokens across this turn.
         const refs = new Set<string>();
         const rows: Row[] = [];
         let content = '';
         const bashOutput: [number, number, string, number][] = [];
         const pinned: number[] = [];
-        for (const [i, pieces] of results.entries()) {
-          if (i) content += '\n\n';
-          let previousCwd: string | undefined;
-          for (const [j, p] of pieces.entries()) {
-            if (typeof p === 'string') { content += p; continue; }
-            if (!content.endsWith('\n')) content += '\n';
-            const prompt = content.length;
-            const ref = `[${basename(p.log)}]`;
-            refs.add(ref);
-            content += mode === 'append' && previousCwd === p.cwd ? ref : `${ref} ${p.cwd}`;
-            previousCwd = p.cwd;
-            const start = content.length;
-            const head = mode === 'append' ? p.source.match(/^[^\n]{0,20}/u)![0] : p.source;
-            const edit = mode === 'append' && p.source.match(/^(aaed[ \t]+[^\n]+?)[ \t]*<</);
-            const command = edit ? edit[1] : head === p.source ? head : head + '…';
-            content += ` $ ${command}\n`;
-            const offset = content.length;
-            if (p.deadline) {
-              const job = jobs.get(p.log);
-              if (job) {
-                content += `${ref} pid=${job.pid} running${p.timeout ? ` (moved to background after ${p.timeout}sec)` : ''}\n`;
-                if (!blocks[i].wait) content += `Stop: kill -- -${job.pid}\nKilled on session exit. For persistence on Linux use setsid -f with redirected I/O.\n`;
-                rows.push([prompt, start, offset, offset, content.length, undefined, blocks[i].wait ? waitStarted : undefined]);
-                continue;
-              }
-              rows.push([prompt, start, offset, offset, offset, p.deadline]);
+        let previousCwd: string | undefined;
+        for (const [j, p] of pieces.entries()) {
+          if (typeof p === 'string') { content += p; continue; }
+          if (content && !content.endsWith('\n')) content += '\n';
+          const prompt = content.length;
+          const ref = `[${basename(p.log)}]`;
+          refs.add(ref);
+          content += mode === 'append' && previousCwd === p.cwd ? ref : `${ref} ${p.cwd}`;
+          previousCwd = p.cwd;
+          const start = content.length;
+          const head = mode === 'append' ? p.source.match(/^[^\n]{0,20}/u)![0] : p.source;
+          const edit = mode === 'append' && p.source.match(/^(aaed[ \t]+[^\n]+?)[ \t]*<</);
+          const command = edit ? edit[1] : head === p.source ? head : head + '…';
+          content += ` $ ${command}\n`;
+          const offset = content.length;
+          if (p.deadline) {
+            const job = jobs.get(p.log);
+            if (job) {
+              content += `${ref} pid=${job.pid} running${p.timeout ? ` (moved to background after ${p.timeout}sec)` : ''}\n`;
+              content += `Stop: kill -- -${job.pid}\nKilled on session exit. For persistence on Linux use setsid -f with redirected I/O.\n`;
+              rows.push([prompt, start, offset, offset, content.length]);
               continue;
             }
-            let output = '';
-            if (!omit) {
-              output = await log(p.log);
-              if (blocks[i].wait) output = newJobLines(jobs.get(p.log)!, output).join('\n');
-              else {
-                output = collapseCarriageReturns(output);
-                if (edit && !p.exit) {
-                  const file = edit[1].slice(4).trim().replace(/^(['"])(.*)\1$/, '$2');
-                  output = await compactEdit(output, resolve(p.cwd, file), pieces.slice(j + 1), log);
-                  output = output.replace(/^[ +-]\d+:.*$/gm, line => line.slice(0, 24).padEnd(24) + '|');
-                }
-              }
-              if (mode === 'append' && !/(?:^|[\s;&|(/])(?:bh\s+view|cat|rg)(?=$|[\s;&|)])/.test(p.source)) {
-                const text = output.replace(/\n$/, '');
-                const lines = text.split('\n');
-                if (lines.length > 200 || text.length > 16000)
-                  output = shortPreview(lines, `Full output: cat "$bh/${basename(p.log)}"`);
-              }
-            }
-            const lines = mode === 'pin-only' ? ` lines=${p.lines}` : '';
-            if (!omit) content += output;
-            if (!content.endsWith('\n')) content += '\n';
-            if (!p.pin) bashOutput.push([start, content.length, ref.slice(1, -1), offset]);
-            else pinned.push(content.length - offset);
-            const sec = Math.floor(Number(p.elapsed));
-            if (mode === 'append' && p.exit === 0 && sec < 1 && !p.timeout && !p.limited && !omit) {
-              rows.push([prompt, start, offset, content.length, content.length]);
-              continue;
-            }
-            const status = content.length;
-            const summary = mode === 'append' ? `${ref}${p.exit ? ` $?=${p.exit}` : ''}${sec || blocks[i].wait ? ` ${sec}sec` : ''}`
-              : `[---] exit=${p.exit} elapsed=${p.elapsed}sec${lines}`;
-            content += `${summary}${p.timeout ? ` timeout=${p.timeout}sec` : ''}${p.limited ? ' output-limit: stopped; first 1 MiB saved' : ''}${omit ? ` output omitted: ${p.size} bytes` : ''}${mode === 'append' ? '' : ` \`cat "$bh/${basename(p.log)}"\``}\n`;
-            rows.push([prompt, start, offset, status, content.length]);
+            rows.push([prompt, start, offset, offset, offset, p.deadline]);
+            continue;
           }
+          let output = '';
+          if (!omit) {
+            output = await log(p.log);
+            output = collapseCarriageReturns(output);
+            if (edit && !p.exit) {
+              const file = edit[1].slice(4).trim().replace(/^(['"])(.*)\1$/, '$2');
+              output = await compactEdit(output, resolve(p.cwd, file), pieces.slice(j + 1), log);
+              output = output.replace(/^[ +-]\d+:.*$/gm, line => line.slice(0, 24).padEnd(24) + '|');
+            }
+            if (mode === 'append' && !/(?:^|[\s;&|(/])(?:bh\s+view|cat|rg)(?=$|[\s;&|)])/.test(p.source)) {
+              const text = output.replace(/\n$/, '');
+              const lines = text.split('\n');
+              if (lines.length > 200 || text.length > 16000)
+                output = shortPreview(lines, `Full output: cat "$bh/${basename(p.log)}/log"`);
+            }
+          }
+          const lines = mode === 'pin-only' ? ` lines=${p.lines}` : '';
+          if (!omit) content += output;
+          if (content && !content.endsWith('\n')) content += '\n';
+          if (!p.pin) bashOutput.push([start, content.length, ref.slice(1, -1), offset]);
+          else pinned.push(content.length - offset);
+          const sec = Math.floor(Number(p.elapsed));
+          if (mode === 'append' && p.exit === 0 && sec < 1 && !p.timeout && !p.limited && !omit) {
+            rows.push([prompt, start, offset, content.length, content.length]);
+            continue;
+          }
+          const status = content.length;
+          const summary = mode === 'append' ? `${ref}${p.exit ? ` $?=${p.exit}` : ''}${sec ? ` ${sec}sec` : ''}`
+            : `[---] exit=${p.exit} elapsed=${p.elapsed}sec${lines}`;
+          content += `${summary}${p.timeout ? ` timeout=${p.timeout}sec` : ''}${p.limited ? ' output-limit: stopped; first 1 MiB saved' : ''}${omit ? ` output omitted: ${p.size} bytes` : ''}${mode === 'append' ? '' : ` \`cat "$bh/${basename(p.log)}/log"\``}\n`;
+          rows.push([prompt, start, offset, status, content.length]);
         }
         if (refs.size) outputRefs.set(_id, [...refs].join(' '));
         return { content: [{ type: 'text' as const, text: content }], details: { bashOutput, pinned, rows } };
