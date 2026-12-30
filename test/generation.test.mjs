@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { validateToolArguments } from '@earendil-works/pi-ai';
 import harness, { install } from '../index.ts';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -136,6 +137,17 @@ test('keep batching and AFK with V-model but no mandatory mutation test', () => 
   assert.ok(systemPrompt.includes("Use only aaed for patches, not Python/sed/ed."));
   assert.doesNotMatch(systemPrompt, /break it in a copy/);
 });
+test('Bash drops extra JSON fields before validation but still requires input', () => {
+  const tools = {};
+  install({ on() {}, registerTool(def) { tools[def.name] = def; }, registerMessageRenderer() {} }, 'append');
+  const bash = tools.bash;
+  assert.equal(bash.parameters.additionalProperties, false);
+  const validate = args => validateToolArguments(bash, { name: 'bash', arguments: bash.prepareArguments(args) });
+  const input = 'echo ok';
+  assert.deepEqual(validate({ input, timeout: 20000, ')': 'ignored' }), { input });
+  assert.throws(() => validate({ timeout: 3 }), /input/);
+});
+
 test('media is a standalone tool returning PNG content, not text files', async t => {
   const tools = {};
   install({ on() {}, registerTool(def) { tools[def.name] = def; }, registerMessageRenderer() {} }, 'append');

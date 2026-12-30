@@ -4,7 +4,7 @@
 
 [![Terra refactoring, median turns: stock Pi 12, BH / JSON 3, BH / Freeform 3.](docs/terra.svg)](#benchmarks)
 
-119 of 120 runs passed across stock Pi and bash-harness. [Results by model](#benchmarks)
+120 of 120 runs passed across stock Pi and bash-harness. [Results by model](#benchmarks)
 
 [日本語](README.ja.md) · [Usage guide](USAGE.md) · [AFK review and DeepSWE](#afk-mode)
 
@@ -92,7 +92,7 @@ Review changed 98 of 102 patches. Partial scores rose on 7 tasks, stayed flat on
 
 ## Benchmarks
 
-BH versions: 0.7.0 for all four models.
+BH versions: 0.7.1 for Luna (JSON and Freeform, 20 runs). The other 100 results, including all stock Pi runs, come from the 0.7.0 benchmark.
 
 - Each value is the median of five runs. Bars are relative to `stock-pi` for each task and model.
 - Each model response counts as one turn, including the final answer. Parallel tool calls in the same response count as one turn.
@@ -110,12 +110,13 @@ BH versions: 0.7.0 for all four models.
 
 - Two [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) tasks, five runs per model, setup, and task.
 - Pi 1.10.0, OpenAI Responses, medium reasoning effort.
-- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261230-093128 / 20261230-093128; Terra: 20261230-093128 / 20261230-093128; Sol: 20261230-093128 / 20261230-093128; Astra: 20261230-093128 / 20261230-093128
+- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261230-093128 / 20261230-100813; Terra: 20261230-093128 / 20261230-093128; Sol: 20261230-093128 / 20261230-093128; Astra: 20261230-093128 / 20261230-093128
 - Both BH modes used the same prompt and execution logic. Only the input format differed.
 - Medians were calculated separately for each metric, including failed runs.
 - Elapsed time includes retry delays within a scored run. API errors do not count as turns.
+- API interruptions: Luna / BH JSON / bug fix / #1 was ungraded (`Request blocked.`). We counted only its first retry under the same settings. No graded runs were retried.
 - Costs are Pi estimates, not billed amounts.
-- Bug fix: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 19/20, BH / Freeform 20/20
+- Bug fix: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20
 
 </details>
 

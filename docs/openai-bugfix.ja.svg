@@ -14,30 +14,30 @@
     <text x="22" y="123" font-weight="bold">gpt-6-luna</text>
     <g fill="#b0bed0">
       <text x="180" y="89">stock-pi</text>
-      <rect x="335" y="74" width="62.97" height="16" rx="3"/>
+      <rect x="335" y="74" width="69.71" height="16" rx="3"/>
       <text x="500" y="89" text-anchor="end">16</text>
       <rect x="525" y="74" width="110.00" height="16" rx="3"/>
       <text x="685" y="89" text-anchor="end">5</text>
-      <rect x="710" y="74" width="78.25" height="16" rx="3"/>
+      <rect x="710" y="74" width="98.22" height="16" rx="3"/>
       <text x="938" y="89" text-anchor="end">0.000805</text>
     </g>
     <g fill="#83bafa">
       <text x="180" y="123">BH / JSON</text>
-      <rect x="335" y="108" width="122.00" height="16" rx="3"/>
-      <text x="500" y="123" text-anchor="end">31</text>
-      <rect x="525" y="108" width="110.00" height="16" rx="3"/>
-      <text x="685" y="123" text-anchor="end">5</text>
-      <rect x="710" y="108" width="122.00" height="16" rx="3"/>
-      <text x="938" y="123" text-anchor="end">0.001255</text>
+      <rect x="335" y="108" width="95.86" height="16" rx="3"/>
+      <text x="500" y="123" text-anchor="end">22</text>
+      <rect x="525" y="108" width="66.00" height="16" rx="3"/>
+      <text x="685" y="123" text-anchor="end">3</text>
+      <rect x="710" y="108" width="101.83" height="16" rx="3"/>
+      <text x="938" y="123" text-anchor="end">0.000834</text>
     </g>
     <g fill="#5eead4">
       <text x="180" y="157">BH / Freeform</text>
-      <rect x="335" y="142" width="74.77" height="16" rx="3"/>
-      <text x="500" y="157" text-anchor="end">19</text>
-      <rect x="525" y="142" width="88.00" height="16" rx="3"/>
-      <text x="685" y="157" text-anchor="end">4</text>
-      <rect x="710" y="142" width="109.03" height="16" rx="3"/>
-      <text x="938" y="157" text-anchor="end">0.001121</text>
+      <rect x="335" y="142" width="122.00" height="16" rx="3"/>
+      <text x="500" y="157" text-anchor="end">28</text>
+      <rect x="525" y="142" width="110.00" height="16" rx="3"/>
+      <text x="685" y="157" text-anchor="end">5</text>
+      <rect x="710" y="142" width="122.00" height="16" rx="3"/>
+      <text x="938" y="157" text-anchor="end">0.001000</text>
     </g>
     <path d="M22 178H938" stroke="#344559"/>
     <text x="22" y="245" font-weight="bold">gpt-6.1-terra</text>

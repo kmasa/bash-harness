@@ -575,6 +575,9 @@ export function install(pi: ExtensionAPI, mode: Mode, settings = defaults, bashM
     label: 'Bash',
     description: 'Run raw Bash commands. Output: "$bh/<ID>/log".',
     parameters,
+    prepareArguments(args) {
+      return { input: (args as { input: string }).input };
+    },
     constrainedSampling: { type: 'grammar', variants: { openai_regex: String.raw`[\s\S]+` } },
     renderShell: 'self',
     renderCall(args, _theme, ctx) {
