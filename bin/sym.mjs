@@ -158,7 +158,7 @@ for (const file of files) {
   if (mode === 'index') {
     for (const item of items) {
       if (item.parent && item.kind === 'variable') continue;
-      console.log(`${item.start}:${lines[item.start - 1].trim()}`);
+      console.log(`${item.start} ${lines[item.start - 1].trim()}`);
     }
     continue;
   }

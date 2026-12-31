@@ -40,7 +40,7 @@ _bh_sed_preview() {
 
 aaed() {
   local -a files=()
-  if [[ $# != 1 || ! -e "$1" ]]; then command aaed "$@"; return; fi
+  if [[ ${BH_AAED_PREVIEW:-1} == 0 || $# != 1 || ! -e "$1" ]]; then command aaed "$@"; return; fi
   files+=("$1")
   _bh_preview aaed "$@"
 }
@@ -66,7 +66,7 @@ _bh_preview() (
     local context=5
     if [[ $1 == aaed ]]; then context=3; fi
     diff -U"$context" -- "$dir/$i" "$arg" | awk -v editor="$1" -v current_file="$dir/current" '
-      BEGIN { compact = editor == "aaed" }
+      BEGIN { compact = editor == "aaed"; sep = compact ? " " : ":" }
       function flush(    i,keep) {
         if (compact && count == added) {
           for (i=1;i<=added;i++) print "*" plus[i] > current_file
@@ -97,14 +97,14 @@ _bh_preview() (
         old = -$2; current = +$3; next
       }
       /^-/ {
-        minus[++count] = "-" old++ ":" (/^-[[:space:]]*$/ ? "<blank>" : substr($0, 2))
+        minus[++count] = "-" old++ sep (/^-[[:space:]]*$/ ? "<blank>" : substr($0, 2))
         next
       }
       /^\+/ {
-        plus[++added] = current++ ":" substr($0, 2)
+        plus[++added] = current++ sep substr($0, 2)
         next
       }
-      /^ / { old++; print " " current++ ":" substr($0, 2) > current_file; next }
+      /^ / { old++; print " " current++ sep substr($0, 2) > current_file; next }
       { print }
       END { flush(); if (deleted) print (compact ? "--" : "Current:") }
     '

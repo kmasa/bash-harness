@@ -48,7 +48,7 @@ test('background job: live output, separate shell, wait and exit status', async 
   const [job] = jobs.values();
   const bg = job.command;
   process.kill(job.pid, 0);
-  assert.match(jobSummary(jobs), /^\[003\] \d+sec(?:\n|$)/);
+  assert.match(jobSummary(jobs), /^\[003\] \d+sec$/);
   const [check] = await bash('until test -s "$bh/003/log"; do sleep .01; done; cat "$bh/001/log" "$bh/003/log" && touch "$bh/go"');
   assert.equal(await readFile(check.log, 'utf8'), 'normal\nlive\n');
   const [finished] = await job.done;
@@ -56,7 +56,7 @@ test('background job: live output, separate shell, wait and exit status', async 
   assert.equal(await readFile(bg.log, 'utf8'), 'live\ndone\n');
   assert.equal(finished.lines, 2);
   assert.equal((await lstat(bg.log)).isFile(), true);
-  assert.match(jobSummary(jobs), /^\[003\] \$\?=7 \d+sec\n(?:1:live\n)?2:done$/);
+  assert.match(jobSummary(jobs), /^\[003\] \$\?=7 \d+sec$/);
   assert.equal(jobSummary(jobs), '');
   const index = await readFile(`${saved.dir}/bh/index.jsonl`, 'utf8');
   assert.deepEqual(index.trim().split('\n').map(line => JSON.parse(line).id).sort(), ['001', '002', '003', '004']);
@@ -122,6 +122,16 @@ test('wait timeout reports live jobs, skips && and allows a retry', async t => {
   await assert.rejects(lstat(`${saved.dir}/unexpected`), { code: 'ENOENT' });
 });
 
+test('spawn accepts a single Bash script and preserves failure status', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const pieces = await run(['cd scratch',
+    `a=$(bh spawn 'echo hello | tr a-z A-Z > result 2>&1; exit 9')`,
+    'bh wait "$a"', 'cat result'], saved.dir, saved, undefined, 3, undefined, new Map());
+  assert.equal(pieces[2].exit, 9);
+  assert.equal(await readFile(pieces[3].log, 'utf8'), 'HELLO\n');
+});
+
 test('spawn returns IDs, wait suspends timeout, propagates failure and resumes normal Bash', async t => {
   const saved = await Blocks.create();
   const jobs = new Map();
@@ -147,7 +157,7 @@ test('spawn returns IDs, wait suspends timeout, propagates failure and resumes n
   await assert.rejects(lstat(`${saved.dir}/scratch/unexpected`), { code: 'ENOENT' });
 });
 
-test('timeout backgrounds only the current statement and reports new numbered lines', async t => {
+test('timeout backgrounds only the current statement and reports status without output', async t => {
   const saved = await Blocks.create();
   t.after(() => saved.close());
   const jobs = new Map();
@@ -158,13 +168,13 @@ test('timeout backgrounds only the current statement and reports new numbered li
   t.after(() => job.cancel?.());
   assert.equal(bg.timeout, 3);
   assert.equal(skipped.join(''), '[---] $ touch unexpected\n[---] $ echo skipped\n[---] aborted.\n');
-  assert.match(jobSummary(jobs), /\n1:one$/);
-  assert.doesNotMatch(jobSummary(jobs), /\n1:one/);
+  assert.match(jobSummary(jobs), /^\[\w+\] \d+sec$/);
   const [next] = await run(['touch go'], saved.dir, saved);
   assert.match(next.log, /[\\/]003$/);
   const [finished] = await job.done;
   assert.equal(finished.exit, 1);
-  assert.match(jobSummary(jobs), /^\[\w+\] \$\?=1 \d+sec\n2:two$/);
+  assert.match(jobSummary(jobs), /^\[\w+\] \$\?=1 \d+sec$/);
+  assert.equal(await readFile(bg.log, 'utf8'), 'one\ntwo\n');
   assert.equal(jobSummary(jobs), '');
   await assert.rejects(lstat(`${saved.dir}/unexpected`), { code: 'ENOENT' });
 });
@@ -259,7 +269,31 @@ EOF`, 'cat target'], process.cwd(), saved);
   assert.equal(await readFile(pieces[1].log, 'utf8'), '');
   assert.equal(await readFile(pieces[3].log, 'utf8'),
     '@dataclass\n1\n    @property\n    pattern = r"\\s*(\\d+\\.\\d+)"\n\n4\n@@12i\n');
-  assert.match(await readFile(pieces[2].log, 'utf8'), /^-2:2\n-3:3\n-5:5\n-6:6\n--\n\+1:@dataclass\n 2:1\n/);
+  assert.match(await readFile(pieces[2].log, 'utf8'), /^-2 2\n-3 3\n-5 5\n-6 6\n--\n\+1 @dataclass\n 2 1\n/);
+});
+
+test('aaed ignores a final standalone @@ but preserves an escaped one', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const pieces = await run(['cd "$SCRATCH"', String.raw`aaed target <<'EOF'
+@@1i
+first
+\@@
+@@
+EOF`, 'cat target'], process.cwd(), saved);
+  assert.equal(await readFile(pieces[2].log, 'utf8'), 'first\n@@\n');
+});
+
+test('zero aaed preview suppresses only successful diff output', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const pieces = await run(['cd scratch', 'echo old > f',
+    "BH_AAED_PREVIEW=0 aaed f <<'END'\n@@1c\nnew\nEND",
+    "BH_AAED_PREVIEW=0 aaed f <<'END'\n@@9c\nbad\nEND", 'cat f'], saved.dir, saved);
+  assert.equal(await readFile(pieces[2].log, 'utf8'), '');
+  assert.notEqual(pieces[3].exit, 0);
+  assert.match(await readFile(pieces[3].log, 'utf8'), /no edits written/);
+  assert.equal(await readFile(pieces[4].log, 'utf8'), 'new\n');
 });
 
 test('aaed is silent on creation but previews subsequent edits and reports errors', async t => {
@@ -272,7 +306,7 @@ test('aaed is silent on creation but previews subsequent edits and reports error
   assert.equal(await log(1), '');
   assert.equal(await log(2), '');
   assert.equal(await log(3), 'data\n'.repeat(11));
-  assert.match(await log(4), /\+22:data/);
+  assert.match(await log(4), /\+22 data/);
   assert.notEqual(pieces[5].exit, 0);
   assert.match(await log(5), /no edits written/);
 });
@@ -286,7 +320,7 @@ test('aaed moves, copies and swaps original lines in one patch', async t => {
 @@1t$
 @@4x5,6
 EOF`, 'cat letters'], process.cwd(), saved);
-  assert.match(await readFile(pieces[2].log, 'utf8'), /^-\d+:/);
+  assert.match(await readFile(pieces[2].log, 'utf8'), /^-\d+ /);
   assert.equal(await readFile(pieces[3].log, 'utf8'), 'B\nC\nA\nE\nF\nD\nA\n');
 });
 
@@ -300,11 +334,11 @@ test('aaed lists deleted content and blank lines before both current hunks', asy
 @@50d
 EOF`], process.cwd(), saved);
   const preview = await readFile(pieces[2].log, 'utf8');
-  assert.match(preview, /^-35:    tax_exempt: bool = False\n-50:<blank>\n--\n/);
+  assert.match(preview, /^-35     tax_exempt: bool = False\n-50 <blank>\n--\n/);
   const current = preview.slice(preview.indexOf('--\n') + 3);
-  assert.match(current, / 35:36\n/);
-  assert.match(current, /\n--\n 46:47\n/);
-  assert.match(current, / 49:    tax_exempt: bool = False\n/);
+  assert.match(current, / 35 36\n/);
+  assert.match(current, /\n--\n 46 47\n/);
+  assert.match(current, / 49     tax_exempt: bool = False\n/);
   assert.doesNotMatch(current, /^-\d/m);
 });
 
@@ -322,7 +356,7 @@ b
 c
 EOF`], process.cwd(), saved);
   assert.equal(await readFile(pieces[1].log, 'utf8'), '');
-  assert.equal(await readFile(pieces[2].log, 'utf8'), ' 1:one\n+2:a\n... 1 lines\n+4:c\n 5:two\n');
+  assert.equal(await readFile(pieces[2].log, 'utf8'), ' 1 one\n+2 a\n... 1 lines\n+4 c\n 5 two\n');
 });
 
 test('aaed previews the first and last two lines of each deletion', async t => {
@@ -334,12 +368,12 @@ test('aaed previews the first and last two lines of each deletion', async t => {
 @@6,10d
 @@12,35d
 EOF`], process.cwd(), saved);
-  const lines = (start, n) => Array.from({length: n}, (_, i) => `-${start+i}:${start+i}`);
+  const lines = (start, n) => Array.from({length: n}, (_, i) => `-${start+i} ${start+i}`);
   assert.equal(await readFile(pieces[2].log, 'utf8'), [
     ...lines(1, 4),
     ...lines(6, 2), '... 1 lines', ...lines(9, 2),
     ...lines(12, 2), '... 20 lines', ...lines(34, 2),
-    '--', ' 1:5', ' 2:11', '',
+    '--', ' 1 5', ' 2 11', '',
   ].join('\n'));
 });
 
@@ -347,6 +381,7 @@ test('aaed rejects invalid patches before writing any changes', async t => {
   const saved = await Blocks.create();
   t.after(() => saved.close());
   const invalid = ['@@2x', '@@bad', '@@9d', '@@2,3i\nnew', '@@2,3d\n@@3c\nnew', '@@2d\ntext', '@@2c'];
+  invalid.push('@@\n@@2d', '@@\n@@');
   const pieces = await run(['cd "$SCRATCH"', 'seq 3 > target',
     ...invalid.map(body => `aaed target <<'END'\n@@1c\nfirst\n${body}\nEND`),
     'cat target'], process.cwd(), saved);

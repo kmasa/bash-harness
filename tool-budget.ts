@@ -106,7 +106,7 @@ export function toolBudget(messages: AgentMessage[], limit: number,
   const kept: AgentMessage[] = [];
   let hasOutputs = false;
   for (const m of messages.slice(0, cutoff)) {
-    if (m.role === 'custom' && (m.customType === 'tool-purge' || m.customType === 'bh-review')) continue;
+    if (m.role === 'custom' && (m.customType === 'tool-purge' || m.customType === 'bh-review' || m.customType === 'bh-memo')) continue;
     if (reviewAck(m)) continue;
     if (m.role === 'toolResult') {
       if (refs.has(m.toolCallId)) hasOutputs = true;

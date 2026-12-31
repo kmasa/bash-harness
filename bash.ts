@@ -35,11 +35,12 @@ type Boundary = { pid: number; previousStatus: number; cwd: string; start: numbe
 export type Piece = string | { deadline?: number; cwd: string; source: string; pin: boolean; exit: number; elapsed: string; timeout?: number; size: number; lines: number; limited?: boolean; log: string };
 
 export type Job = {
-  shownLines?: number;
   pid?: number; done: Promise<Piece[]>; cancel?: () => void;
   command: Exclude<Piece, string>; start: number; result?: Exclude<Piece, string>; notify: boolean;
 };
-export async function run(lines: string[], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 3, progress?: (pieces: Piece[]) => void, jobs?: Map<string, Job>, agentBin?: string, initialWords?: string, background = false): Promise<Piece[]> {
+export type Jobs = Map<string, Job> & { onFinish?: (id: string, result: NonNullable<Job['result']>) => void };
+
+export async function run(lines: string[], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 3, progress?: (pieces: Piece[]) => void, jobs?: Jobs, agentBin?: string, initialWords?: string, background = false, afk = false): Promise<Piece[]> {
   const dir = await mkdtemp(join(tmpdir(), 'bash-harness-'));
   const script = join(dir, 'block');
   const marker = randomUUID();
@@ -132,6 +133,7 @@ ${mark}() {
       `SCRATCH=${shellPath(join(saved.dir, 'scratch'))}`,
       `tmp=${shellPath(join(saved.dir, 'scratch'))}`,
       `BH_READ_DIR=${shellPath(join(saved.dir, initialWords === undefined ? 'reads' : 'initial-reads'))}`,
+      `BH_WAIT_SECONDS=${afk ? 300 : 20}`,
       ...(initialWords === undefined ? [] : ['BH_INITIAL=1', `BH_SUMMARY_WORDS=${initialWords}`]),
       `bh=${shellPath(join(saved.dir, 'bh'))}`,
     ], ['bash', '--noprofile', '--norc', shellPath(script)]);
@@ -207,6 +209,7 @@ ${mark}() {
           return pieces.slice(index);
         }),
       };
+      job.done.then(() => jobs?.onFinish?.(basename(last.log), job.result!)).catch(() => {});
       job.done.finally(() => {
         delete job.cancel;
         return cleanup();
@@ -239,7 +242,7 @@ ${mark}() {
         const command = message.slice(6, split);
         const path = message.slice(split + 1);
         const cwd = windows ? path.replace(/^\/([a-z])\//i, '$1:/') : path;
-        const [piece] = await run([command], cwd, saved, undefined, seconds, undefined, jobs, agentBin, undefined, true);
+        const [piece] = await run([command], cwd, saved, undefined, seconds, undefined, jobs, agentBin, undefined, true, afk);
         return typeof piece === 'string' || !piece ? 'error: spawn failed' : basename(piece.log);
       }
       const current = records.at(-1)?.log;

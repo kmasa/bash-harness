@@ -4,7 +4,7 @@
 
 [![Terra refactoring, median turns: stock Pi 12, BH / JSON 3, BH / Freeform 3.](docs/terra.svg)](#benchmarks)
 
-116 of 120 runs passed across stock Pi and bash-harness. [Results by model](#benchmarks)
+118 of 120 runs passed across stock Pi and bash-harness. [Results by model](#benchmarks)
 
 [日本語](README.ja.md) · [Usage guide](USAGE.md) · [AFK review and DeepSWE](#afk-mode)
 
@@ -57,7 +57,7 @@ EOF
 
 ## AFK mode
 
-Use `/bh afk on` when you step away. Once the agent uses Bash, it tries alternatives within its existing permissions instead of waiting for answers. After the first `AFK_TASK_DONE`, it reviews the original request **once**, looking for counterexamples its tests missed. It can then use tools again to verify and fix suspected gaps. AFK is off by default. [Settings and behavior](USAGE.md#context-budget)
+Use `/bh afk on` when you step away. The agent is encouraged to try alternatives within existing permissions. `bh wait` defaults to 300 seconds instead of 20. AFK does not request another review or a completion keyword. Off by default. [Settings and behavior](USAGE.md#context-budget)
 
 ### DeepSWE: 6 more passes, no passes lost
 
@@ -92,7 +92,7 @@ Review changed 98 of 102 patches. Partial scores rose on 7 tasks, stayed flat on
 
 ## Benchmarks
 
-BH versions: 0.7.2 for all four models.
+BH versions: 0.7.4 for all four models.
 
 - Each value is the median of five runs. Bars are relative to `stock-pi` for each task and model.
 - Each model response counts as one turn, including the final answer. Parallel tool calls in the same response count as one turn.
@@ -110,12 +110,13 @@ BH versions: 0.7.2 for all four models.
 
 - Two [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) tasks, five runs per model, setup, and task.
 - Pi 1.10.0, OpenAI Responses, medium reasoning effort.
-- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261230-124518 / 20261230-124518; Terra: 20261230-124518 / 20261230-124518; Sol: 20261230-124518 / 20261230-124518; Astra: 20261230-124518 / 20261230-124518
+- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261231-111853 / 20261231-111853; Terra: 20261231-111853 / 20261231-111853; Sol: 20261231-111853 / 20261231-111853; Astra: 20261231-111853 / 20261231-111853
 - Both BH modes used the same prompt and execution logic. Only the input format differed.
 - Medians were calculated separately for each metric, including failed runs.
 - Elapsed time includes retry delays within a scored run. API errors do not count as turns.
+- API interruptions: reran only the 1 ungraded attempts under the same settings. Only replacements were counted; graded failures were not rerun. Luna / BH JSON / bug fix / #1
 - Costs are Pi estimates, not billed amounts.
-- Bug fix: stock Pi 19/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 18/20, BH / Freeform 19/20
+- Bug fix: stock Pi 19/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 19/20
 
 </details>
 
@@ -154,6 +155,7 @@ To run Task 2 once per setup with your own model, start Docker and export `EVAL_
 - `U2k A12k T10k @6k`: estimated user text, assistant text, tools and tokens until warning. `@1k<` means under 1k. The 30k chat warning does not trigger compaction.
 - At 30k U+A+T by default, the countdown starts at `@15t`. Every additional 10k updates the announced range without extending the countdown. Parallel calls count once.
 - Only the last announced range is purged, except at 90% of the model window, when BH purges immediately. Saved Bash output remains readable by ID until Pi restarts.
+- `/bh memo` opens the shared `$bh/memo` file. By default, BH reloads its latest contents after each tool purge. `/bh memo off` disables this carryover for the session without deleting the file. Use `/bh memo on` to restore it, or `/bh config memo on|off` to save the preference.
 
 [Settings and `/bh` commands](USAGE.md#context-budget)
 

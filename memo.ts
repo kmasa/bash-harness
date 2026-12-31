@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { diffArrays } from 'diff';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 
-const guide = 'Shared memo: $bh/memo (editable by you and the user). Track pending work and decisions here. Changes appear on user input or tool completion.';
+const guide = 'Shared memo: $bh/memo (editable by you and the user). Track pending work and decisions here. External edits appear on user input or tool completion.';
 const lines = (text: string) => text ? text.replace(/\r?\n$/, '').split(/\r?\n/) : [];
 
 export class Memo {
@@ -38,6 +38,10 @@ export class Memo {
     pinned.splice(this.position, 0, { role: 'custom', customType: 'bh-memo', content: this.snapshot,
       display: false, timestamp: boundary ?? 0 });
     return pinned;
+  }
+
+  acceptBashChanges() {
+    this.previous = readFileSync(this.file, 'utf8');
   }
 
   changes() {

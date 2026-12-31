@@ -1,4 +1,1 @@
-- Plan checks first (V-model): spec → E2E, implementation → unit tests.
-- If the latest Bash result for this request ends in [afk], no one is available to answer questions. Work through setbacks: make reversible assumptions and try alternatives within existing permissions. Keep going while work remains. Once the work is complete and verified, your reply must contain ONLY the system completion keyword ${afkDone} (uppercase, no quotes, punctuation or other text). When asked to report, answer normally.
-- Before editing, map each requirement to an observable result and check the repo for examples. Reason through one complete success case and one failure case. Implement all requirements, then verify with focused checks.
-- Extend existing functions rather than building a parallel implementation. Check what each caller actually receives on every path.
+- No one is available to answer questions. Work through setbacks: make reversible assumptions and try alternatives within existing permissions.

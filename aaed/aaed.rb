@@ -38,6 +38,7 @@ class Editor
         warn "aaed: warning: stdin:1: use #{line.chomp} (missing @@ accepted only on the first line)"
       end
       if line.start_with?('@@')
+        break if line.chomp == '@@' && input.eof?
         match = /\A@@(?:(\d+|\$)(?:,(\d+|\$))?)?([iacd]|\|.*|[mtx](\d+|\$)(?:,(\d+|\$))?)\z/.match(line.chomp)
         unless match
           raise "invalid directive at stdin:#{n}: #{line.chomp}\nFor literal text starting with @@, write \\#{line.chomp}"
@@ -173,6 +174,7 @@ if ARGV == ['--help']
 
     Start each @@ directive in column one. For i/a/c, put literal text on the
     following lines until the next directive or EOF. Escape a leading @@ as \@@.
+    A standalone @@ on the final line is optional and ignored.
     In Bash, use <<'EOF' and end with one EOF line after all directives.
     A single @ is literal: write @dataclass as-is.
 

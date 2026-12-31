@@ -1,0 +1,3 @@
+- Plan checks first (V-model): spec → E2E, implementation → unit tests.
+- Before editing, map each requirement to an observable result and check the repo for examples. Reason through one complete success case and one failure case. Implement all requirements, then verify with focused checks.
+- Extend existing functions rather than building a parallel implementation. Check what each caller actually receives on every path.

@@ -3,15 +3,15 @@ require 'set'
 base = __dir__
 here = ENV.fetch('RIA_PWD', Dir.pwd)
 
-cmd 'config', opt: '[<args...>]' do |args| # Show saved settings or set compact/cutoff/counts/review/afk on|off
+cmd 'config', opt: '[<args...>]' do |args| # Show saved settings or set compact/cutoff/counts/review/afk/prefetch/boostthink on|off
   key, value = args
   require 'fileutils'
   dir = File.expand_path(ENV.fetch('PI_CODING_AGENT_DIR', '~/.pi/agent'), here)
   path = File.join(dir, 'bash-harness.json')
   saved = File.exist?(path) ? JSON.parse(File.read(path)) : {}
   if key
-    field = {'compact'=>'chatCompact', 'cutoff'=>'toolCutoff', 'counts'=>'showTokenCounts', 'review'=>'review', 'afk'=>'afk'}[key]
-    abort 'usage: bh config [compact|cutoff|counts|review|afk on|off]' unless args.size == 2 && field && %w[on off].include?(value)
+    field = {'compact'=>'chatCompact', 'cutoff'=>'toolCutoff', 'counts'=>'showTokenCounts', 'review'=>'review', 'afk'=>'afk', 'prefetch'=>'prefetch', 'boostthink'=>'boostthink'}[key]
+    abort 'usage: bh config [compact|cutoff|counts|review|afk|prefetch|boostthink on|off]' unless args.size == 2 && field && %w[on off].include?(value)
     saved[field] = value == 'on'
     FileUtils.mkdir_p(dir)
     File.write(path, JSON.pretty_generate(saved) + "\n")
@@ -20,7 +20,7 @@ cmd 'config', opt: '[<args...>]' do |args| # Show saved settings or set compact/
 end
 cmd 'quick' do # Compact first-turn command guide
   puts <<~'GUIDE'
-    bh view FILE[:N-M]... | Run bh for all commands.
+    bh view [-k REGEX] [--full] FILE[:N-M]... | -k adds rg hits to indexes. Run bh for all commands.
     aaed FILE <<'EOF'
     @@1i
     literal text (also creates a missing file)
@@ -36,7 +36,7 @@ cmd 'skill' do # Show the bash-harness usage guide
   puts <<~'GUIDE'
     Combine bash calls: search & read → write & verify & commit if all pass. Run independent tasks in parallel.
     Don't guess. Test. Let failures guide the next step.
-    1. Read known files directly in ONE command: bh view FILE1 FILE2 (line-numbered). No preliminary listing.
+    1. Read known files directly in ONE command: bh view [-k REGEX] FILE1 FILE2 (over 1000 lines or outside 40000-char batch budget: definitions + optional rg hits; generated/DO NOT EDIT: header only). Use --full for full text. No preliminary listing.
     2. Batch edits and relevant checks (lint, typecheck, test, diff).
 
     Reading: bh view FILE:1-30 FILE:4- FILE FILE:-40 (last 40), or FILE 10-20 35+5 -10. bh summary [DIR|FILE|NAME...] (directory or ambiguous name: file map; unique file: full below 10kB, otherwise definitions). Prefer bh search [all|rg|sym] PATTERN [PATH...] over rg | head.
@@ -79,17 +79,34 @@ resolve_files = lambda do |name, files|
   files.select { |p| (ext.empty? || File.extname(p) == ext) && File.basename(p, '.*').include?(stem) }
 end
 
+summary_terms = lambda do |name|
+  name.gsub(/([A-Z]+)([A-Z][a-z])/, '\1_\2').gsub(/([a-z0-9])([A-Z])/, '\1_\2')
+      .downcase.split(/[^a-z0-9]+/).filter_map do |term|
+    next if term.size < 4 || %w[test tests spec specs].include?(term)
+    term.size > 4 && !term.end_with?('ss') ? term.delete_suffix('s') : term
+  end
+end
+
 overview = lambda do |files, words = []|
+  hits = Hash.new(0)
   unless words.empty?
-    files = files.partition do |p|
+    exact = words.map(&:downcase).to_set
+    terms = words.flat_map(&summary_terms).to_set
+    matched, rest = files.partition do |p|
       stem = File.basename(p, '.*').downcase
-      words.include?(stem) || words.include?(stem.delete_prefix('test_'))
-    end.flatten
+      exact.include?(stem) || exact.include?(stem.delete_prefix('test_'))
+    end
+    related, rest = rest.partition do |p|
+      summary_terms.call(File.basename(p, '.*')).any? { |term| terms.include?(term) }
+    end
+    matched.concat(related)
+    matched.each { |p| hits[File.dirname(p)] += 1 }
+    files = matched + rest
   end
   files.group_by { |p| File.dirname(p) }.each do |dir, group|
     kb = group.sum { |p| File.size(p) }.fdiv(1000).ceil
-    names = group.first(3).map { |p| "#{File.basename(p)}(#{File.foreach(p, mode: 'rb').count})" }
-    names << '...' if group.size > 3
+    names = group.first([3, hits[dir]].max).map { |p| "#{File.basename(p)}(#{File.foreach(p, mode: 'rb').count})" }
+    names << '...' if group.size > names.size
     puts "[#{dir}] #{group.size}files #{kb}KB #{names.join(' ')}"
   end
 end
@@ -110,8 +127,123 @@ already_read = lambda do |path|
   false
 end
 
+ts_file = /\.(?:[cm]?[tj]s|[tj]sx)\z/i
+ts_symbols = lambda do |files, mode, pattern, depth = 0|
+  next if files.empty?
+  $stdout.flush
+  IO.popen(['node', File.join(base, 'sym.mjs'), mode, pattern, depth.to_s], 'w') { |io| io.write(JSON.generate(files)) }
+  exit $?.exitstatus unless $?.success?
+end
+
+show_summary = lambda do |path, full, count|
+  puts "== #{path} (#{count}lines#{', index' unless full}) =="
+  if !full && ts_file.match?(path)
+    ts_symbols.call([path], 'index', '.')
+    next
+  end
+  pattern = case File.extname(path).downcase
+  when '.rb' then /^\s*(?:class|module|def|attr_\w+)\s+/
+  when '.py' then /^\s*(?:class|(?:async\s+)?def)\s+/
+  when '.go' then /^\s*(?:func\s+(?:\([^)]*\)\s*)?\w+|(?:type|const|var)\s+\w+)/
+  when '.rs' then /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|unsafe|const)\s+)*(?:fn|mod|struct|enum|trait|type|static|const|union|macro_rules!)\s+\w+|^\s*(?:unsafe\s+)?impl\b/
+  else
+    %r{^\s*(?:
+      (?:\w+\s+)*(?:class|struct|enum|interface|namespace|record|union)\s+\w+
+      | \#\s*define\s+\w+
+      | (?!if\b|for\b|while\b|switch\b|return\b|throw\b|catch\b|using\b)
+        (?:[\w:<>?,\[\]]+[\s*&]+)+[~\w:]+(?:<[^()]+>)?\s*\(
+    )}x
+  end
+  File.foreach(path, encoding: 'UTF-8').with_index(1) do |line, n|
+    line = line.scrub
+    puts "#{n} #{full ? line : line.strip}" if full || pattern.match?(line)
+  end
+end
+
+stored_views = lambda { File.join(ENV.fetch('bh'), 'views.json') }
+header_kind = lambda do |first|
+  comment = first&.match(%r{\A\s*(?://+|/\*+|#|<!--|--)\s*(.*)})&.[](1)
+  next unless comment
+  if comment.match?(/\A@?(?:code\s+|this file (?:is|was) )?(?:auto[- ]?)?generated\b/i)
+    'generated'
+  elsif comment.match?(/\bDO NOT EDIT\b/i)
+    'DO NOT EDIT'
+  end
+end
+
+batch_index = lambda do |views|
+  plain = views.select { |path, ranges| ranges.empty? && File.file?(path) }
+  next [] if plain.size < 2
+  sizes = plain.filter_map do |path, _|
+    size = count = 0
+    File.foreach(path).with_index(1) do |line, n|
+      break if n == 1 && header_kind.call(line)
+      count = n
+      break if n > 1000
+      size += n.to_s.size + 1 + line.chomp("\n").size + 1
+    end
+    [path, size + "== #{path} (#{count}lines) ==\n".size] if count.between?(1, 1000)
+  end
+  remaining = 40_000
+  indexed = sizes.sort_by(&:last).filter_map do |path, size|
+    remaining -= size
+    path if remaining < 0
+  end
+  puts '[Over 40000 chars; larger files indexed. Use bh view FILE:START-END or bh view --full FILE]' unless indexed.empty?
+  indexed
+end
+
+show_view = lambda do |path, ranges, full = false, dedup = false, index = false, keyword = nil|
+  if ranges.empty? && !full
+    first = File.open(path, &:gets)
+    if (kind = header_kind.call(first))
+      puts "== #{path} (#{kind}) ==", first, "[Header only; bh view --full #{path} for numbered lines]"
+      next
+    end
+  end
+  lines = File.readlines(path)
+  if ranges.empty? && !full
+    if index || lines.size > 1000
+      show_summary.call(path, false, lines.size)
+      if keyword
+        rg_open.call(['-n', '--no-heading', '-m', '31', '-e', keyword, '--', path]) do |io|
+          hits = io.readlines
+          puts "[rg #{keyword}: #{path}]", hits.first(30)
+          puts '[More than 30 hits; narrow -k]' if hits.size > 30
+        end
+        exit $?.exitstatus if $?.exitstatus > 1
+      end
+      puts '[bh view FILE:START-END or bh view --full FILE]' unless index
+      next
+    end
+    next if dedup && already_read.call(path)
+  end
+  puts "== #{path} (#{lines.size}lines#{", #{ranges.join(' ')}" unless ranges.empty?}) =="
+  ranges = ['1-'] if ranges.empty?
+  ranges.each do |spec|
+    window = case spec
+    when /\A(\d+)-(\d*)\z/ then $1.to_i..($2.empty? ? lines.size : $2.to_i)
+    when /\A(\d+)\+(\d+)\z/ then $1.to_i...($1.to_i + $2.to_i)
+    when /\A-(\d+)\z/ then [1, lines.size - $1.to_i + 1].max..lines.size
+    else spec.to_i..spec.to_i
+    end
+    abort 'line numbers start at 1' if window.begin < 1
+    window.each do |n|
+      break if n > lines.size
+      puts "#{n} #{lines[n-1]}"
+    end
+  end
+end
+
 status = lambda do
   if ENV['bh']
+    if File.file?(stored_views.call)
+      views = JSON.parse(File.read(stored_views.call))
+      index = batch_index.call(views)
+      views.each do |path, ranges, keyword|
+        File.file?(path) ? show_view.call(path, ranges, false, false, index.include?(path), keyword) : puts("== #{path} (missing) ==")
+      end
+    end
     note = File.join(ENV['bh'], 'note')
     puts File.read(note) if File.file?(note)
     Dir.glob(File.join(ENV['bh'], '*', 'cmd')).each do |cmd|
@@ -153,14 +285,6 @@ cmd 'history', opt: '[<pattern...>]' do |pattern| # Last 40 completed commands m
   puts(rows.empty? ? '(no matches)' : rows.last(40))
 end
 
-ts_file = /\.(?:[cm]?[tj]s|[tj]sx)\z/i
-ts_symbols = lambda do |files, mode, pattern, depth = 0|
-  next if files.empty?
-  $stdout.flush
-  IO.popen(['node', File.join(base, 'sym.mjs'), mode, pattern, depth.to_s], 'w') { |io| io.write(JSON.generate(files)) }
-  exit $?.exitstatus unless $?.success?
-end
-
 cmd 'sym', opt: '[*all|ts|rb|py|js|c] [-g] [-l] [-d|--depth <N:0..=0>] <PATTERN> [<PATHS...>]' do |all, g, l, d, pattern, paths| # TS/JS declarations (-g: text, -l: list, -d N: local dependency depth)
   abort "bh sym: #{all} not implemented (available: ts, js)" unless %w[all ts js].include?(all)
   ext = { 'ts' => /\.(?:[cm]?ts|tsx)\z/i, 'js' => /\.(?:[cm]?js|jsx)\z/i }.fetch(all, ts_file)
@@ -186,7 +310,7 @@ cmd 'summary', opt: '[<paths...>]' do |paths| # List files, show files under 10 
     paths.uniq.each do |name|
       if !auto && File.directory?(name)
         words = ENV.fetch('BH_SUMMARY_WORDS', '').split.to_set
-        overview.call(list_files.call(name).grep(/\.(rb|py|c|h|cc|cpp|cxx|hpp|hh|hxx|cs|[cm]?[tj]s|[tj]sx)\z/i), words)
+        overview.call(list_files.call(name).grep(/\.(rb|py|go|rs|java|kts?|php|swift|c|h|cc|cpp|cxx|hpp|hh|hxx|cs|[cm]?[tj]s|[tj]sx)\z/i), words)
         next
       end
       matches = !auto && File.file?(name) ? [name] : resolve_files.call(name, files ||= list_files.call('.'))
@@ -200,31 +324,12 @@ cmd 'summary', opt: '[<paths...>]' do |paths| # List files, show files under 10 
       seen[File.expand_path(path)] = true
       full = File.size(path) < 10_000
       next if full && already_read.call(path)
-      puts "== #{path} (#{File.foreach(path, mode: 'rb').count}lines#{', index' unless full}) =="
-      if !full && ts_file.match?(path)
-        ts_symbols.call([path], 'index', '.')
-        next
-      end
-      pattern = case File.extname(path).downcase
-      when '.rb' then /^\s*(?:class|module|def|attr_\w+)\s+/
-      when '.py' then /^\s*(?:class|(?:async\s+)?def)\s+/
-      else
-        %r{^\s*(?:
-          (?:\w+\s+)*(?:class|struct|enum|interface|namespace|record|union)\s+\w+
-          | \#\s*define\s+\w+
-          | (?!if\b|for\b|while\b|switch\b|return\b|throw\b|catch\b|using\b)
-            (?:[\w:<>?,\[\]]+[\s*&]+)+[~\w:]+(?:<[^()]+>)?\s*\(
-        )}x
-      end
-      File.foreach(path, encoding: 'UTF-8').with_index(1) do |line, n|
-        line = line.scrub
-        puts "#{n}:#{full ? line : line.strip}" if full || pattern.match?(line)
-      end
+      show_summary.call(path, full, File.foreach(path, mode: 'rb').count)
     end
   end
 end
 
-cmd 'view', opt: '<locations:file:any:linerange...>' do |locations| # Show numbered lines (FILE:10-20, FILE:-10)
+cmd 'view', opt: '[--store] [--full] [-k|--keyword <REGEX>] <locations:file:any:linerange...>' do |store, full, keyword, locations| # Numbered lines; -k adds rg hits to indexes; --full bypasses previews; --store rereads at purge
   requests = []
   locations.each do |arg, span|
     if !span && !requests.empty? && arg.match?(/\A(?:\d+(?:-\d*|\+\d+)?|-\d+)\z/)
@@ -236,7 +341,8 @@ cmd 'view', opt: '<locations:file:any:linerange...>' do |locations| # Show numbe
   Dir.chdir(here) do
     files = nil
     failed = false
-    requests.each do |file, ranges|
+    saved = []
+    views = requests.filter_map do |file, ranges|
       matches = File.file?(file) ? [file] : resolve_files.call(file, files ||= list_files.call('.'))
       if matches.size != 1
         warn "not found: #{file}" if matches.empty?
@@ -244,25 +350,19 @@ cmd 'view', opt: '<locations:file:any:linerange...>' do |locations| # Show numbe
         failed = true
         next
       end
-      lines = File.readlines(matches.first)
-      next if ranges.empty? && already_read.call(matches.first)
-      puts "== #{matches.first} (#{lines.size}lines#{", #{ranges.join(' ')}" unless ranges.empty?}) =="
-      ranges = ['1-'] if ranges.empty?
-      ranges.each do |spec|
-        window = case spec
-        when /\A(\d+)-(\d*)\z/ then $1.to_i..($2.empty? ? lines.size : $2.to_i)
-        when /\A(\d+)\+(\d+)\z/ then $1.to_i...($1.to_i + $2.to_i)
-        when /\A-(\d+)\z/ then [1, lines.size - $1.to_i + 1].max..lines.size
-        else spec.to_i..spec.to_i
-        end
-        abort 'line numbers start at 1' if window.begin < 1
-        window.each do |n|
-          break if n > lines.size
-          puts "#{n}:#{lines[n-1]}"
-        end
-      end
+      [matches.first, ranges]
+    end
+    index = full ? [] : batch_index.call(views)
+    views.each do |path, ranges|
+      show_view.call(path, ranges, full, !store, index.include?(path), keyword)
+      saved << [File.expand_path(path), full && ranges.empty? ? ['1-'] : ranges, keyword].compact if store
     end
     exit 1 if failed
+    if store
+      file = stored_views.call
+      old = File.file?(file) ? JSON.parse(File.read(file)) : []
+      File.write(file, JSON.generate(old | saved))
+    end
   end
 end
 

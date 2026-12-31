@@ -1,31 +1,19 @@
 import { mkdtemp, rm } from 'node:fs/promises';
-import { appendFileSync, linkSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, linkSync, mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Job, Piece } from './bash.ts';
-import { collapseCarriageReturns } from './oppi/extension/oppi.ts';
 
 type Command = Exclude<Piece, string>;
 const title = (p: Command) => (p.source ?? '').replace(/\n[\s\S]*/, ' ...').slice(0, 240);
-
-export function newJobLines(job: Job, output: string) {
-  const lines = collapseCarriageReturns(output).split('\n');
-  if (!job.result || output.endsWith('\n')) lines.pop();
-  const start = job.shownLines ?? 0;
-  return lines.slice(start).map((line, i) => `${start + i + 1}:${line}`);
-}
 
 export function jobSummary(jobs: Map<string, Job>) {
   const rows = [];
   for (const [log, job] of jobs) {
     if (job.result && !job.notify) continue;
     const id = `[${basename(log)}]`;
-    const output = readFileSync(log, 'utf8');
     const seconds = job.result ? Number(job.result.elapsed) : (Date.now() - job.start) / 1000;
     rows.push(`${id} ${job.result ? `$?=${job.result.exit} ` : ''}${Math.floor(seconds)}sec`);
-    const fresh = newJobLines(job, output);
-    for (const line of fresh) rows.push(line);
-    job.shownLines = (job.shownLines ?? 0) + fresh.length;
     if (job.result) job.notify = false;
   }
   return rows.join('\n');
