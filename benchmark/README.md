@@ -2,12 +2,21 @@
 
 ## Your Pi model
 
+By default (`-n 1 -j 2`), Vanilla Pi and BH run in parallel. Each side starts
+its next trial as soon as its own grading finishes. Use `-j 1` to alternate
+sequentially, for example when sharing a rate limit. `--sample` accepts both flags.
 Run `./benchmark.sh` for one trial per side or `./benchmark.sh -n 3` for three.
-Both use the cattrs task and the same 300-second cutoff as Rapid3. Confirm the
+Both use the cattrs task and the same 1200-second cutoff as Rapid3. Confirm the
 displayed model before spending quota. Each invocation starts fresh and saves
 `comparison.csv` under `benchmark/out/<commit>/personal-*/`. Compare tests
 passed out of 76, elapsed seconds, assistant turns, total tokens and, when
 priced by Pi, estimated USD. These are per-metric medians, not billing records.
+
+Run `./benchmark.sh --sample` for an accelerated preview with illustrative data.
+No Docker, login or model calls are needed. During a real run the terminal
+updates every second. Calls, tokens and estimated cost reflect completed
+model responses. Tests appear after grading. Redirected output shows updates
+on state changes and new responses instead of redrawing the line.
 
 The pinned Pi SDK uses your saved default provider/model, per-model or default
 thinking level and host authentication (including `models.json` providers).
@@ -31,9 +40,9 @@ The published comparison reused stock Pi runs; a fresh checkout measures all six
   the proxy stops there. No login, API key, model call or grading is needed.
 - For live Rapid3 runs, log in to OpenAI using Pi (`/login`). You need access to
   GPT-6.3 Astra. The host uses Pi OAuth, never an API key fallback. Confirm
-  before spending quota. Trials run sequentially, medium effort, 300s each.
+  before spending quota. Trials run sequentially, medium effort, 1200s each.
   A blocked trial may retry once. The task runs on an internal Docker network.
-- Results are private under `benchmark/out/<commit>/`. Rerun the command
+- Results are private under `benchmark/out/<commit>/rapid3-1200s/`. Rerun the command
   at the same commit to fill missing trials, or `./benchmark.sh --report`
   to regenerate the CSV and both SVGs without inference. A STOP file or
   interrupted trial requires inspection; the script will not overwrite it.

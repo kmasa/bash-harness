@@ -15,6 +15,10 @@ with source.open() as f:
 names = ["bash-harness", "Stock Pi"]
 if len(rows) != 6 or any(r["tests_total"] != "76" for r in rows):
     sys.exit("Expected 6 Rapid3 trials with 76 tests each")
+limits = {int(r.get("agent_seconds", 300)) for r in rows}
+if len(limits) != 1 or (check and limits != {1200}):
+    sys.exit("Rapid3: expected a uniform 1200s limit for release")
+seconds = limits.pop()
 passed = sum(r["tests_passed"] == "76" for r in rows)
 costs = []
 for name in names:
@@ -36,17 +40,21 @@ if check:
         sys.exit("Rapid3: BH median must be below Stock Pi")
     print(f"Rapid3 PASS: {saving:.1f}% lower median cost")
     sys.exit(0)
-delta = f"{-saving:+.1f}%".replace("-", "−")
+difference = costs[0] - costs[1]
+sign = "−" if difference < 0 else "+" if difference > 0 else ""
+delta = f"{sign}${abs(difference):.2f}"
 scale = 558 / max(costs)
 value, total = (76, 76) if passed == len(rows) else (passed, len(rows))
 label = "Local run" if local else "BH 0.7.5"
 
 for ja in (False, True):
-    title = "標準 Pi 比の推定コスト中央値" if ja else "Median estimated cost vs. Stock Pi"
+    title = "推定コスト中央値の差（BH − 標準 Pi）" if ja else "Median cost difference (BH − stock Pi)"
     result = "全6試行で全テスト合格" if ja else "Tests passed in every run"
     if passed != len(rows):
-        result = "全76テストに合格した試行数" if ja else "Runs passing all 76 tests"
-    foot = "DeepSWE Lite から 1 課題  ·  各 3 回  ·  上限 300 秒" if ja else "One DeepSWE Lite task  ·  3 runs per harness  ·  300s limit"
+        wins = [sum(r["tests_passed"] == "76" for r in rows if r["harness"] == name) for name in names]
+        value, total = (f"{n}/3" for n in wins)
+        result = "全テスト合格：BH ・ 標準 Pi" if ja else "Runs passing all tests: BH vs. stock Pi"
+    foot = f"DeepSWE Lite から 1 課題  ·  各 3 回  ·  上限 {seconds} 秒" if ja else f"One DeepSWE Lite task  ·  3 runs per harness  ·  {seconds}s limit"
     chart = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 468" width="960" height="468" role="img" aria-labelledby="title">
 <title id="title">GPT-6.3 Astra · cattrs — {title}: {delta} · {value}/{total}</title>
 <defs>
@@ -61,7 +69,7 @@ for ja in (False, True):
 <path d="M40 71H920M40 224H920M480 97V199" stroke="#344960"/>
 <g font-weight="bold" text-anchor="middle">
 <text x="260" y="156" font-size="84" fill="#62efd0">{delta}</text>
-<text x="717" y="156" font-size="80">{value}<tspan fill="#7792aa"> / </tspan>{total}</text>
+<text x="717" y="156" font-size="72">{value}<tspan fill="#7792aa"> {"·" if passed != len(rows) else "/"} </tspan>{total}</text>
 </g>
 <g font-size="21" text-anchor="middle" fill="#c9d8e8">
 <text x="260" y="196">{title}</text><text x="712" y="196">{result}</text>

@@ -13,7 +13,7 @@ import time
 lab = Path(__file__).resolve().parent
 
 
-def score_worktree(cell):
+def score_worktree(cell, log=None):
     deep = cell/'deep'
     patch = deep/'artifacts/worktree.patch'
     out = deep/'worktree-score'
@@ -21,19 +21,19 @@ def score_worktree(cell):
         return
     with tempfile.TemporaryDirectory(dir=deep) as tmp:
         saved = Path(tmp)/'result'
-        sp.run([sys.executable, lab/'reverify.py', '--cache', '--worktree', cell, saved], check=True)
+        sp.run([sys.executable, lab/'reverify.py', '--cache', '--worktree', cell, saved], check=True, stdout=log)
         source = json.loads((saved/'source.json').read_text())
         if source['sha256'] != hashlib.sha256(patch.read_bytes()).hexdigest():
             raise ValueError('worktree source mismatch')
         saved.rename(out)
 
 
-def score(cell, saved=None):
+def score(cell, saved=None, *, log=None):
     deep = cell/'deep'
     status = deep/'status'
     if saved is None:
         if status.is_file() and status.read_text() in ('passed', 'failed'):
-            return score_worktree(cell)
+            return score_worktree(cell, log)
         if not status.is_file() or status.read_text() != 'queued':
             return
         work = lab/'work'
@@ -41,7 +41,7 @@ def score(cell, saved=None):
         for attempt in range(4):
             saved = Path(tempfile.mkdtemp(dir=work, prefix='score-'))/'result'
             try:
-                sp.run([sys.executable, lab/'reverify.py', '--cache', cell, saved], check=True)
+                sp.run([sys.executable, lab/'reverify.py', '--cache', cell, saved], check=True, stdout=log)
                 break
             except sp.CalledProcessError as error:
                 print(cell, 'verifier error', attempt+1, saved, file=sys.stderr, flush=True)
@@ -62,8 +62,8 @@ def score(cell, saved=None):
     shutil.copytree(saved, deep/'score')
     (deep/'status.next').write_text(result)
     (deep/'status.next').replace(status)
-    print(cell, result)
-    score_worktree(cell)
+    print(cell, result, file=log)
+    score_worktree(cell, log)
 
 
 if __name__ == '__main__':

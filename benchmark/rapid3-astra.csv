@@ -1,7 +1,7 @@
-harness,run,estimated_usd,tests_passed,tests_total,head_passed,cutoff
-bash-harness,1,1.629200,76,76,1,0
-bash-harness,2,1.709270,76,76,1,1
-bash-harness,3,2.700736,76,76,1,0
-Stock Pi,1,3.783232,76,76,0,1
-Stock Pi,2,3.748162,76,76,1,0
-Stock Pi,3,3.186688,76,76,0,1
+harness,run,estimated_usd,tests_passed,tests_total,head_passed,cutoff,agent_seconds
+bash-harness,1,1.48309600,76,76,1,0,1200
+bash-harness,2,1.59307200,76,76,1,0,1200
+bash-harness,3,2.83743200,76,76,1,0,1200
+Stock Pi,1,6.23515200,76,76,1,0,1200
+Stock Pi,2,6.09869600,76,76,1,0,1200
+Stock Pi,3,4.94439200,76,76,1,0,1200

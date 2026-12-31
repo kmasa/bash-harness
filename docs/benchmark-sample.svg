@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 716" role="img" aria-labelledby="title">
+<title id="title">Vanilla Pi vs BH · Sample terminal output during and after a run</title>
+<rect width="880" height="716" rx="18" fill="#0b192a"/>
+<g font-family="DejaVu Sans Mono,Consolas,monospace" font-size="20" xml:space="preserve">
+<text x="32" y="40" fill="#62efd0">$ ./benchmark.sh --sample</text>
+<text x="32" y="69" fill="#a1b9d3">SAMPLE DATA · accelerated playback · no model calls</text>
+<text x="32" y="98" fill="#f4f8ff"></text>
+<text x="32" y="127" fill="#a1b9d3">Setup     Run  Status     Sec Calls     Tokens  Est. cost  Tests</text>
+<text x="32" y="156" fill="#f4f8ff">Vanilla Pi #1  running    192    19    200,597    $2.9134      —</text>
+<text x="32" y="185" fill="#62efd0">BH         #1  running    192     6     55,855    $0.7929      —</text>
+<text x="32" y="214" fill="#f4f8ff"></text>
+<text x="32" y="243" fill="#a1b9d3">─────────────────────────────────────────────────────────────────</text>
+<text x="32" y="272" fill="#a1b9d3">Setup     Run  Status     Sec Calls     Tokens  Est. cost  Tests</text>
+<text x="32" y="301" fill="#f4f8ff">Vanilla Pi #1  passed     402    39    420,000    $6.1000  76/76</text>
+<text x="32" y="330" fill="#62efd0">BH         #1  passed     385    12    112,000    $1.5900  76/76</text>
+<text x="32" y="359" fill="#f4f8ff"></text>
+<text x="32" y="388" fill="#62efd0">  cattrs  /  COMPLETE     SAMPLE DATA · no model calls</text>
+<text x="32" y="417" fill="#a1b9d3">  1200s limit  ·  1 run per setup  ·  medians</text>
+<text x="32" y="446" fill="#f4f8ff"></text>
+<text x="32" y="475" fill="#f4f8ff">  Metric                Vanilla Pi             BH</text>
+<text x="32" y="504" fill="#a1b9d3">  ───────────────────────────────────────────────</text>
+<text x="32" y="533" fill="#f4f8ff">  Tests passed               76/76          76/76</text>
+<text x="32" y="562" fill="#f4f8ff">  Seconds                    402.0          385.0</text>
+<text x="32" y="591" fill="#f4f8ff">  Turns                         39             12</text>
+<text x="32" y="620" fill="#f4f8ff">  Tokens                   420,000        112,000</text>
+<text x="32" y="649" fill="#62efd0">  Est. cost                $6.1000        $1.5900</text>
+<text x="32" y="678" fill="#f4f8ff">  vs. Vanilla Pi                 —       −$4.5100</text>
+</g></svg>

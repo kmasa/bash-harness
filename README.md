@@ -2,9 +2,9 @@
 
 A [Pi](https://pi.dev/) extension for inspecting code, making changes, and running tests with fewer round trips. Keep working in one Pi session and refer back to earlier logs and decisions.
 
-[![Astra on cattrs: all six runs passed 76 tests. Median estimated cost was $1.71 with BH and $3.75 with stock Pi. BH cost 54.4% less than stock Pi.](docs/rapid3-astra.svg)](#rapid3)
+[![Astra median estimated cost: $1.59 with BH vs. $6.10 with stock Pi. All six runs passed all 76 tests.](docs/rapid3-astra.svg)](#rapid3)
 
-**With Astra, median estimated cost was 54.4% lower than with stock Pi. What about your model?**
+**With Astra, both BH and stock Pi passed all three runs on cattrs. BH’s median estimated cost was $4.51 lower (73.9%).**
 
 Already using Pi on Linux? With [Docker and the other prerequisites](benchmark/README.md#rapid3) in place, run these commands to compare. No extra Pi configuration or extension installation needed.
 
@@ -14,7 +14,15 @@ cd bash-harness
 ./benchmark.sh
 ```
 
-The script uses your saved Pi model, thinking level, and credentials to run the same task once with and once without the extension. It asks before using your model quota. Compare tests passed, elapsed time, tokens, and estimated cost when pricing is available.
+Example run with ./benchmark.sh -n 3
+
+![alt text](docs/image.png)
+
+The script uses your saved Pi model, thinking level, and credentials to run two trials in parallel on the same task: one with the extension and one without. It asks before using your model quota. Compare tests passed, elapsed time, tokens, and estimated cost when pricing is available.
+
+[![Difference in median estimated cost (BH minus stock Pi): Astra −$4.5056, Sol −$0.3069, Terra +$0.2788 (both harnesses passed 3/3 for each model), Luna +$0.0166 (both 0/3).](docs/rapid3-models.svg)](#rapid3)
+
+**For cost savings, we recommend GPT-6.2 Sol or above.** Bars to the left (−) mean BH cost less than stock Pi; bars to the right (+) mean it cost more. On this cattrs task, BH raised median estimated cost to 4.8 times that of stock Pi with Terra and 2.1 times with Luna, without increasing the number of successful runs.
 
 [日本語](README.ja.md) · [Usage guide](USAGE.md) · [Astra results and data](#rapid3) · [Four-model comparison](#benchmarks)
 
@@ -167,26 +175,37 @@ With Python 3.11+, recalculate the medians and pass counts from [all 120 runs](b
 
 ### Rapid3
 
-**Implementing partial recovery in cattrs with Astra.** The task was to recover valid parts of a data structure when other parts fail conversion. Median estimated cost with BH was **54.4% lower than stock Pi**.
+We ran the same cattrs task three times per model with stock Pi and three times with BH 0.7.5 (`e6e0b6ff`). All runs used medium reasoning and a 1,200-second limit. Median estimated costs include failed runs.
+
+- **Astra and Sol** passed every run with both harnesses. BH cost less on both models.
+- **Terra** also passed every run with both harnesses, but BH cost about 4.8 times as much as stock Pi.
+- **Luna** cost about 2.1 times as much with BH and passed fewer tests on average: 36.3 of 76 versus 40 with stock Pi. Neither harness solved the task, so these costs do not represent completed solutions.
+
+[All 24 runs (CSV)](benchmark/rapid3-models.csv) · [Chart source](benchmark/rapid3-models.py)
+
+#### Astra breakdown
+
+**Implementing partial recovery in cattrs with Astra.** The task was to recover valid parts of a data structure when other parts fail conversion.
 
 | Harness | Run 1 | Run 2 | Run 3 | Passed all 76 tests |
 |---|---:|---:|---:|---:|
-| **bash-harness 0.7.5** | $1.63 | $1.71 | $2.70 | **3/3** |
-| Stock Pi | $3.78 | $3.75 | $3.19 | 3/3 |
+| **bash-harness 0.7.5** | $1.48 | $1.59 | $2.84 | **3/3** |
+| Stock Pi | $6.24 | $6.10 | $4.94 | 3/3 |
 
 - Local evaluation on one DeepSWE Lite task, `cattrs-partial-structuring-recovery`, with GPT-6.3 Astra medium. Three runs per harness, not an official ranking or a suite-wide average.
-- We ran 69 new tests and 7 regression tests against the working tree at completion or the 300-second cutoff. One BH run and two stock Pi runs reached the limit. All three BH runs also passed on committed changes alone.
-- We reused saved stock Pi runs. Costs are estimates. The percentage uses medians before rounding to cents.
+- We ran 69 new tests and 7 regression tests against the working tree at completion. All six runs finished within the 1,200-second limit.
+- Costs are estimates. The percentage uses medians before rounding to cents.
 
 [All six runs (CSV)](benchmark/rapid3-astra.csv) · [Chart source](benchmark/rapid3-astra.py) (`python3 benchmark/rapid3-astra.py`)
 
 The benchmark uses your Pi default model, thinking level and credentials. Run from the repository root on Linux with Docker:
 
 ```sh
-./benchmark.sh           # One run per side; asks before using model quota
+./benchmark.sh           # One run per side in parallel (-n 1 -j 2); asks before using quota
+./benchmark.sh -j 1      # Alternate Vanilla Pi and BH sequentially
 ./benchmark.sh -n 3      # Compare medians over three runs per side
 ./benchmark.sh --check   # Local Rapid3 proxy check; no login or model calls
-./benchmark.sh --rapid3  # Published settings, three runs per side, CSV and charts
+./benchmark.sh --rapid3  # 1,200s limit, three runs per side, CSV and charts
 ```
 
 Both sides use pinned Pi without other extensions. BH comes from Git HEAD. Credentials stay on the host. For `--rapid3`, sign in to OpenAI via Pi's `/login` with access to Astra. No separate API key is needed.

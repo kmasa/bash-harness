@@ -17,7 +17,7 @@ def docker_path(path):
 task=base.parents[1]/'lab/cache/deepswe/claude-code-by-agents-recursive-delegation'
 name,effort='bh','medium'
 import tomllib
-agent=int(os.environ.get('BH_MATCH_SECONDS',300))
+agent=int(os.environ.get('BH_MATCH_SECONDS',1200))
 verify=180
 model='gpt-6-luna'
 if len(sys.argv)>4:

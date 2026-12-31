@@ -1,0 +1,25 @@
+model,bh_commit,harness,run,estimated_usd,tests_passed,tests_total,head_passed,cutoff,agent_seconds
+GPT-6.3 Astra,e6e0b6ff,bash-harness,1,1.48309600,76,76,1,0,1200
+GPT-6.3 Astra,e6e0b6ff,bash-harness,2,1.59307200,76,76,1,0,1200
+GPT-6.3 Astra,e6e0b6ff,bash-harness,3,2.83743200,76,76,1,0,1200
+GPT-6.3 Astra,e6e0b6ff,Stock Pi,1,6.23515200,76,76,1,0,1200
+GPT-6.3 Astra,e6e0b6ff,Stock Pi,2,6.09869600,76,76,1,0,1200
+GPT-6.3 Astra,e6e0b6ff,Stock Pi,3,4.94439200,76,76,1,0,1200
+GPT-6.2 Sol,e6e0b6ff,bash-harness,1,1.26159880,76,76,1,0,1200
+GPT-6.2 Sol,e6e0b6ff,bash-harness,2,0.93626400,76,76,1,0,1200
+GPT-6.2 Sol,e6e0b6ff,bash-harness,3,1.03034640,76,76,1,0,1200
+GPT-6.2 Sol,e6e0b6ff,Stock Pi,1,1.47336200,76,76,1,0,1200
+GPT-6.2 Sol,e6e0b6ff,Stock Pi,2,1.12871720,76,76,1,0,1200
+GPT-6.2 Sol,e6e0b6ff,Stock Pi,3,1.33720840,76,76,1,0,1200
+GPT-6.1 Terra,e6e0b6ff,bash-harness,1,0.34048320,76,76,1,0,1200
+GPT-6.1 Terra,e6e0b6ff,bash-harness,2,0.41474620,76,76,1,0,1200
+GPT-6.1 Terra,e6e0b6ff,bash-harness,3,0.35219700,76,76,1,0,1200
+GPT-6.1 Terra,e6e0b6ff,Stock Pi,1,0.07973080,76,76,1,0,1200
+GPT-6.1 Terra,e6e0b6ff,Stock Pi,2,0.07341740,76,76,1,0,1200
+GPT-6.1 Terra,e6e0b6ff,Stock Pi,3,0.06691140,76,76,1,0,1200
+GPT-6 Luna,e6e0b6ff,bash-harness,1,0.01321980,59,76,0,0,1200
+GPT-6 Luna,e6e0b6ff,bash-harness,2,0.03286712,43,76,0,0,1200
+GPT-6 Luna,e6e0b6ff,bash-harness,3,0.03106084,7,76,0,0,1200
+GPT-6 Luna,e6e0b6ff,Stock Pi,1,0.01446246,42,76,0,0,1200
+GPT-6 Luna,e6e0b6ff,Stock Pi,2,0.01511636,46,76,0,0,1200
+GPT-6 Luna,e6e0b6ff,Stock Pi,3,0.01195080,32,76,0,0,1200

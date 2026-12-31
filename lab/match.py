@@ -12,9 +12,13 @@ from slots import slot
 
 lab = Path(__file__).resolve().parent
 root = lab.parent
+DEFAULT_AGENT_SECONDS = 1200
 tasks = {'tb': 'fix-git', 'deepswe': 'claude-code-by-agents-recursive-delegation'}
 models = {'luna': ('gpt-6-luna', 'low'), 'astra': ('gpt-6.3-astra', 'medium')}
 models['luna-high'] = ('gpt-6-luna', 'high')
+models['luna-medium'] = ('gpt-6-luna', 'medium')
+models['terra'] = ('gpt-6.1-terra', 'medium')
+models['sol'] = ('gpt-6.2-sol', 'medium')
 
 
 def load_api_key(auth):
@@ -61,7 +65,10 @@ def trial(args, name, dest, task_name=None):
     work = lab / 'work/match'
     work.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix=name+'-', dir=work))
-    print(args.suite, args.model, name, run, flush=True)
+    if args.auth == 'personal':
+        args.live_dir = run/'deep'
+    else:
+        print(args.suite, args.model, name, run, flush=True)
     sha = getattr(args, 'sha', None) or sp.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
     if name == 'bh':
         ext = run / 'extensions/bash-harness'
@@ -76,7 +83,7 @@ def trial(args, name, dest, task_name=None):
     model, effort = args.personal if args.auth == 'personal' else models[args.model]
     meta = dict(task=task.name, model=model, effort=effort, harness=name, commit=sha, auth=args.auth,
                 pi=json.loads((root/'node_modules/@earendil-works/pi-coding-agent/package.json').read_text())['version'])
-    seconds = getattr(args, 'seconds', 300)
+    seconds = getattr(args, 'seconds', DEFAULT_AGENT_SECONDS)
     meta['agent_seconds'] = seconds
     if name == 'bh':
         meta.update(afk=args.suite == 'deepswe' or getattr(args, 'afk', False), boostthink=False)
@@ -104,7 +111,7 @@ def trial(args, name, dest, task_name=None):
         dest.mkdir(parents=True)
     try:
         sp.run([*python, root/'bench/pi-harness-eval/deep.py', run, 'live' if dest and args.auth!='offline' else 'offline',
-                run, task, name, model, effort], env=env, check=True)
+                run, task, name, model, effort], env=env, check=True, stdout=getattr(args, 'trial_log', None))
     finally:
         if dest:
             shutil.copytree(run, dest, dirs_exist_ok=True, symlinks=True)

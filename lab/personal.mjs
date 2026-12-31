@@ -15,10 +15,10 @@ const model = provider && id && runtime.getModel(provider, id);
 if (!model) throw Error('Select a default model in Pi first (built-in or models.json provider).');
 const thinking = clampThinkingLevel(model, settings.getModelThinkingLevel(provider, id)
   ?? settings.getDefaultThinkingLevel() ?? 'medium');
-const count = process.argv[2];
+const [count, jobs] = process.argv.slice(2);
 const auth = await runtime.getAuth(model);
 if (!auth) throw Error(`Configure ${provider} authentication in Pi first.`);
-console.log(`Your Pi: ${provider}/${id} · ${thinking} · ${auth.source} · cattrs · 300s × ${count} per side`);
+console.log(`Your Pi: ${provider}/${id} · ${thinking} · ${auth.source} · cattrs · 1200s × ${count} per side · ${jobs === '2' ? 'parallel' : 'serial'}`);
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 const answer = await rl.question('Run Pi with and without BH (Git HEAD)? Uses model quota. [y/N] ');
 rl.close();
@@ -59,7 +59,7 @@ const { api, name, reasoning, input, cost, contextWindow, maxTokens, thinkingLev
 const config = { model: { provider, id, api, name, reasoning, input, cost, contextWindow, maxTokens, thinkingLevelMap },
   thinking, url: `http://${gateway}:${server.address().port}`, token };
 try {
-  const child = spawn('python3', ['lab/benchmark.py', 'personal', count], {
+  const child = spawn('python3', ['lab/benchmark.py', 'personal', count, jobs], {
     stdio: 'inherit', env: { ...process.env, BH_PERSONAL: JSON.stringify(config) },
   });
   const [code] = await once(child, 'exit');

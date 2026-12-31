@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 478" role="img" aria-labelledby="title">
+<title id="title">Rapid3 · Median estimated cost: BH vs. stock Pi</title>
+<rect width="1000" height="478" rx="22" fill="#0b192a"/>
+<g font-family="Arial, Yu Gothic, Hiragino Sans, sans-serif" font-variant="tabular-nums">
+<text x="34" y="43" font-size="19" fill="#62efd0" text-anchor="start" font-weight="700">RAPID3   /   cattrs</text>
+<text x="965" y="43" font-size="18" fill="#afc4da" text-anchor="end" font-weight="400">BH 0.7.5   ·   Pi 1.10.0   ·   medium</text>
+<text x="34" y="88" font-size="32" fill="#f4f8ff" text-anchor="start" font-weight="700">Median estimated cost: BH vs. stock Pi</text>
+<text x="34" y="137" font-size="18" fill="#afc4da" text-anchor="start" font-weight="400">Model</text>
+<text x="482" y="137" font-size="18" fill="#afc4da" text-anchor="middle" font-weight="400">Difference  BH − Pi ($)</text>
+<text x="705" y="137" font-size="18" fill="#afc4da" text-anchor="end" font-weight="400">BH  $</text>
+<text x="810" y="137" font-size="18" fill="#afc4da" text-anchor="end" font-weight="400">Pi  $</text>
+<text x="911" y="137" font-size="18" fill="#afc4da" text-anchor="middle" font-weight="400">Pass  BH / Pi</text>
+<path d="M34 151H966" stroke="#243b52"/>
+<text x="34" y="191" font-size="20" fill="#f4f8ff" text-anchor="start" font-weight="700">GPT-6.3 Astra</text>
+<rect x="283.75" y="172" width="198.25" height="24" rx="3" fill="#62efd0"/>
+<text x="273.752544" y="191" font-size="21" fill="#62efd0" text-anchor="end" font-weight="700">−$4.5056</text>
+<text x="705" y="191" font-size="20" fill="#f4f8ff" text-anchor="end" font-weight="400">1.5931</text>
+<text x="810" y="191" font-size="20" fill="#f4f8ff" text-anchor="end" font-weight="400">6.0987</text>
+<text x="911" y="191" font-size="20" fill="#f4f8ff" text-anchor="middle" font-weight="700">3/3  ·  3/3</text>
+<path d="M34 217H966" stroke="#243b52"/>
+<text x="34" y="257" font-size="20" fill="#f4f8ff" text-anchor="start" font-weight="700">GPT-6.2 Sol</text>
+<rect x="468.50" y="238" width="13.50" height="24" rx="3" fill="#62efd0"/>
+<text x="458.498072" y="257" font-size="21" fill="#62efd0" text-anchor="end" font-weight="700">−$0.3069</text>
+<text x="705" y="257" font-size="20" fill="#f4f8ff" text-anchor="end" font-weight="400">1.0303</text>
+<text x="810" y="257" font-size="20" fill="#f4f8ff" text-anchor="end" font-weight="400">1.3372</text>
+<text x="911" y="257" font-size="20" fill="#f4f8ff" text-anchor="middle" font-weight="700">3/3  ·  3/3</text>
+<path d="M34 283H966" stroke="#243b52"/>
+<text x="34" y="323" font-size="20" fill="#f4f8ff" text-anchor="start" font-weight="700">GPT-6.1 Terra</text>
+<rect x="482.00" y="304" width="12.27" height="24" rx="3" fill="#ffb279"/>
+<text x="504.2663024" y="323" font-size="21" fill="#ffb279" text-anchor="start" font-weight="700">+$0.2788</text>
+<text x="705" y="323" font-size="20" fill="#f4f8ff" text-anchor="end" font-weight="400">0.3522</text>
+<text x="810" y="323" font-size="20" fill="#f4f8ff" text-anchor="end" font-weight="400">0.0734</text>
+<text x="911" y="323" font-size="20" fill="#f4f8ff" text-anchor="middle" font-weight="700">3/3  ·  3/3</text>
+<path d="M34 349H966" stroke="#243b52"/>
+<text x="34" y="389" font-size="20" fill="#f4f8ff" text-anchor="start" font-weight="700">GPT-6 Luna</text>
+<rect x="482.00" y="370" width="0.73" height="24" rx="3" fill="#ffb279"/>
+<text x="492.73032872" y="389" font-size="21" fill="#ffb279" text-anchor="start" font-weight="700">+$0.0166</text>
+<text x="705" y="389" font-size="20" fill="#f4f8ff" text-anchor="end" font-weight="400">0.0311</text>
+<text x="810" y="389" font-size="20" fill="#f4f8ff" text-anchor="end" font-weight="400">0.0145</text>
+<text x="911" y="389" font-size="20" fill="#ffb279" text-anchor="middle" font-weight="700">0/3  ·  0/3</text>
+<path d="M482 151V415" stroke="#7992ad" stroke-width="1"/>
+<text x="34" y="454" font-size="18" fill="#afc4da" text-anchor="start" font-weight="400">3 runs each  ·  Pass = all 76 tests on the working tree at completion or the 1200s cutoff</text>
+</g></svg>
