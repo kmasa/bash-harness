@@ -11,12 +11,26 @@ class Editor
     @requests = []
   end
 
-  def address(value)
-    value == '$' ? @offsets.size - 1 : value.to_i
+  ADDRESS = %r{\d+|\$|/(?:\\.|[^/\\])+/}
+
+  def address(value, after: nil)
+    return @offsets.size - 1 if value == '$'
+    return value.to_i unless value.start_with?('/')
+    pattern = Regexp.new(value[1...-1])
+    found = nil
+    @source.each_line.with_index(1) do |line, n|
+      next if after && n <= after
+      next unless pattern.match?(line.chomp)
+      return n if after
+      raise "ambiguous #{value}: lines #{found} and #{n}" if found
+      found = n
+    end
+    found || raise("no match: #{value}#{" after line #{after}" if after}")
   end
 
   def range(first, last)
-    target = address(first)..address(last || first)
+    start = address(first)
+    target = start..(last ? address(last, after: start) : start)
     raise "invalid range: #{target}" unless target.begin.between?(1, target.end) && target.end < @offsets.size
     target
   end
@@ -31,7 +45,7 @@ class Editor
   def apply(input)
     missing_prefix = false
     input.each_line.with_index(1) do |line, n|
-      if (n == 1 || missing_prefix) && /\A(?:\d+|\$)(?:,(?:\d+|\$))?[iacd]\z/.match?(line.chomp)
+      if (n == 1 || missing_prefix) && /\A#{ADDRESS}(?:,#{ADDRESS})?[iacd]\z/.match?(line.chomp)
         raise "stdin:#{n}: missing @@; use @@#{line.chomp}" if missing_prefix
         missing_prefix = true
         line = "@@#{line}"
@@ -39,7 +53,7 @@ class Editor
       end
       if line.start_with?('@@')
         break if line.chomp == '@@' && input.eof?
-        match = /\A@@(?:(\d+|\$)(?:,(\d+|\$))?)?([iacd]|\|.*|[mtx](\d+|\$)(?:,(\d+|\$))?)\z/.match(line.chomp)
+        match = /\A@@(?:(#{ADDRESS})(?:,(#{ADDRESS}))?)?([iacd]|\|.*|[mtx](#{ADDRESS})(?:,(#{ADDRESS}))?)\z/.match(line.chomp)
         unless match
           raise "invalid directive at stdin:#{n}: #{line.chomp}\nFor literal text starting with @@, write \\#{line.chomp}"
         end
@@ -165,6 +179,8 @@ if ARGV == ['--help']
     EOF
 
     N and M are 1-based. Ranges include both ends. $ is the last line.
+    /REGEX/ selects a unique original line. Escape / as \/. Example: @@/groupOrder: null,/a
+    A regex range end selects the first match after the start: @@/^class User/,/^end$/c
       @@Ni          insert before N     @@Na          append after N
       @@Nc, @@N,Mc  replace lines       @@Nd, @@N,Md  delete lines
       @@N,MmK       move after K        @@N,MtK       copy after K (0 = top)

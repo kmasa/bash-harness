@@ -20,7 +20,7 @@ cmd 'config', opt: '[<args...>]' do |args| # Show saved settings or set compact/
 end
 cmd 'quick' do # Compact first-turn command guide
   puts <<~'GUIDE'
-    bh view [-k REGEX] [--full] FILE[:N-M]... | -k adds rg hits to indexes. Run bh for all commands.
+    bh view [-k REGEX] [--full] FILE[:N-M]... | -k: *hits ±1 line. Run bh for all commands.
     aaed FILE <<'EOF'
     @@1i
     literal text (also creates a missing file)
@@ -28,7 +28,7 @@ cmd 'quick' do # Compact first-turn command guide
     replacement
     EOF
     Example for an existing file. Use only @@1i for new files. Original 1-based lines, $ = last.
-    i before, a after, c change, d delete; @@2,4m7 move, t copy, @@2x5 swap, @@2,4|CMD filter. See aaed --help.
+    @@2,4m7 move, t copy, @@2x5 swap. @@2,4|CMD pipes lines 2-4 to CMD; stdout replaces them. @@|CMD filters the whole file. See aaed --help.
   GUIDE
 end
 
@@ -36,7 +36,7 @@ cmd 'skill' do # Show the bash-harness usage guide
   puts <<~'GUIDE'
     Combine bash calls: search & read → write & verify & commit if all pass. Run independent tasks in parallel.
     Don't guess. Test. Let failures guide the next step.
-    1. Read known files directly in ONE command: bh view [-k REGEX] FILE1 FILE2 (over 1000 lines or outside 40000-char batch budget: definitions + optional rg hits; generated/DO NOT EDIT: header only). Use --full for full text. No preliminary listing.
+    1. Investigate known files in ONE command: prefer bh view -k REGEX FILE1 FILE2 over rg -n (*hits ±1 line). No preliminary listing. Without -k, over 1000 lines, 8000 chars/file or 12000 chars/batch: definitions; generated/DO NOT EDIT: header only. Explicit ranges and --full show text.
     2. Batch edits and relevant checks (lint, typecheck, test, diff).
 
     Reading: bh view FILE:1-30 FILE:4- FILE FILE:-40 (last 40), or FILE 10-20 35+5 -10. bh summary [DIR|FILE|NAME...] (directory or ambiguous name: file map; unique file: full below 10kB, otherwise definitions). Prefer bh search [all|rg|sym] PATTERN [PATH...] over rg | head.
@@ -65,13 +65,14 @@ end
 resolve_files = lambda do |name, files|
   name = name.delete_prefix('./')
   return [name] if files.include?(name)
+  ext = File.extname(name)
+  stem = File.basename(name, ext)
+  next [] if stem.size < 4
   matches = files.select { |p| p.end_with?("/#{name}") }
   next matches unless matches.empty?
-  base = File.basename(name)
-  matches = files.select { |p| File.basename(p) == base }
+  filename = File.basename(name)
+  matches = files.select { |p| File.basename(p) == filename }
   next matches unless matches.empty?
-  ext = File.extname(base)
-  stem = File.basename(base, ext)
   if ext.empty?
     matches = files.select { |p| File.basename(p, '.*') == stem }
     next matches unless matches.empty?
@@ -87,9 +88,9 @@ summary_terms = lambda do |name|
   end
 end
 
-overview = lambda do |files, words = []|
+overview = lambda do |files, words = [], direct = []|
   hits = Hash.new(0)
-  unless words.empty?
+  if !words.empty? || ENV['BH_INITIAL']
     exact = words.map(&:downcase).to_set
     terms = words.flat_map(&summary_terms).to_set
     matched, rest = files.partition do |p|
@@ -101,7 +102,19 @@ overview = lambda do |files, words = []|
     end
     matched.concat(related)
     matched.each { |p| hits[File.dirname(p)] += 1 }
-    files = matched + rest
+    files = ENV['BH_INITIAL'] ? (direct | matched) : matched + rest
+  end
+  if ENV['BH_INITIAL']
+    puts 'Possibly relevant files:' unless files.empty?
+    groups = files.group_by { |path| File.basename(path) }
+    groups.each do |name, paths|
+      if paths.size > 3
+        puts "#{paths.size} matches for #{name}"
+      else
+        paths.each { |path| puts path }
+      end
+    end
+    next
   end
   files.group_by { |p| File.dirname(p) }.each do |dir, group|
     kb = group.sum { |p| File.size(p) }.fdiv(1000).ceil
@@ -172,8 +185,7 @@ header_kind = lambda do |first|
 end
 
 batch_index = lambda do |views|
-  plain = views.select { |path, ranges| ranges.empty? && File.file?(path) }
-  next [] if plain.size < 2
+  plain = views.select { |path, ranges, keyword| !keyword && ranges.empty? && File.file?(path) }
   sizes = plain.filter_map do |path, _|
     size = count = 0
     File.foreach(path).with_index(1) do |line, n|
@@ -184,16 +196,32 @@ batch_index = lambda do |views|
     end
     [path, size + "== #{path} (#{count}lines) ==\n".size] if count.between?(1, 1000)
   end
-  remaining = 40_000
+  remaining = 12_000
   indexed = sizes.sort_by(&:last).filter_map do |path, size|
+    next path if size > 8_000 || size > remaining
     remaining -= size
-    path if remaining < 0
+    nil
   end
-  puts '[Over 40000 chars; larger files indexed. Use bh view FILE:START-END or bh view --full FILE]' unless indexed.empty?
+  puts '[Over 8000 chars/file or 12000 chars/batch; larger files indexed. Use bh view FILE:START-END or bh view --full FILE]' unless indexed.empty?
   indexed
 end
 
 show_view = lambda do |path, ranges, full = false, dedup = false, index = false, keyword = nil|
+  if keyword && ranges.empty? && !full
+    puts "== #{path} (search) =="
+    rows = rg_open.call(['-n', '-C1', '--no-heading', '-m31', '-e', keyword, '--', path], &:readlines)
+    exit $?.exitstatus if $?.exitstatus > 1
+    puts '[no matches]' if rows.empty?
+    hits = 0
+    rows.each do |row|
+      if row.match?(/^\d+:/) && (hits += 1) > 30
+        puts '[More than 30 hits; narrow -k]'
+        break
+      end
+      puts row.sub(/^(\d+)([:-])/) { "#{$2 == ':' ? '*' : ' '}#{$1} " }
+    end
+    next
+  end
   if ranges.empty? && !full
     first = File.open(path, &:gets)
     if (kind = header_kind.call(first))
@@ -205,14 +233,6 @@ show_view = lambda do |path, ranges, full = false, dedup = false, index = false,
   if ranges.empty? && !full
     if index || lines.size > 1000
       show_summary.call(path, false, lines.size)
-      if keyword
-        rg_open.call(['-n', '--no-heading', '-m', '31', '-e', keyword, '--', path]) do |io|
-          hits = io.readlines
-          puts "[rg #{keyword}: #{path}]", hits.first(30)
-          puts '[More than 30 hits; narrow -k]' if hits.size > 30
-        end
-        exit $?.exitstatus if $?.exitstatus > 1
-      end
       puts '[bh view FILE:START-END or bh view --full FILE]' unless index
       next
     end
@@ -275,6 +295,22 @@ cmd 'status' do # Show note, running jobs, Git status, diff stats and the last f
   Dir.chdir(here) { status.call }
 end
 
+cmd 'log', opt: '<ID> [-k|--keyword <REGEX>] [<patterns...>]' do |id, keyword, patterns| # Show matching lines and the last 5 lines of a saved command log
+  abort 'usage: bh log ID [-k] [REGEX]' if patterns.size + (keyword ? 1 : 0) > 1
+  path = File.join(ENV.fetch('bh'), id, 'log')
+  abort "bh log: no log for #{id}" unless File.file?(path)
+  lines = File.readlines(path)
+  tail = [lines.size - 5, 0].max
+  if (regex = keyword || patterns.first)
+    hits = rg_open.call(['-n', '--no-heading', '-m', '31', '-e', regex, '--', path], &:readlines)
+    exit $?.exitstatus if $?.exitstatus > 1
+    hits.select! { |line| line.to_i <= tail }
+    puts hits.first(30)
+    puts '[More than 30 hits; narrow the pattern]' if hits.size > 30
+  end
+  puts lines.last(5)
+end
+
 cmd 'history', opt: '[<pattern...>]' do |pattern| # Last 40 completed commands matching a case-sensitive substring
   rows = File.foreach(File.join(ENV.fetch('bh'), 'index.jsonl')).filter_map do |line|
     p = JSON.parse(line)
@@ -297,20 +333,27 @@ end
 
 cmd 'summary', opt: '[<paths...>]' do |paths| # List files, show files under 10 kB or summarize definitions
   Dir.chdir(here) do
-    if paths.empty?
+    sources = /\.(rb|py|go|rs|java|kts?|php|swift|c|h|cc|cpp|cxx|hpp|hh|hxx|cs|[cm]?[tj]s|[tj]sx)\z/i
+    if paths.empty? && !ENV['BH_INITIAL']
       tools = %w[python3 python pip uv node npm ruby perl go cargo gcc make git rg jq curl]
       found = IO.popen(['bash', '-c', 'for t; do type -P "$t" >/dev/null && echo "$t"; done', 'bash', *tools], &:read).split
       puts "PATH: #{found.join(' ')} | missing: #{(tools - found).join(' ')}"
       status.call
-      paths = ['.']
     end
+    if ENV['BH_INITIAL']
+      files = list_files.call('.')
+      direct = paths.flat_map { |name| resolve_files.call(name, files) }
+      overview.call(files.grep(sources), ENV.fetch('BH_SUMMARY_WORDS', '').split, direct)
+      next
+    end
+    paths = ['.'] if paths.empty?
     files = nil
     seen = {}
-    auto = ENV['BH_SUMMARY_AUTO'] || (ENV['BH_INITIAL'] && paths != ['.'])
+    auto = ENV['BH_SUMMARY_AUTO']
     paths.uniq.each do |name|
       if !auto && File.directory?(name)
         words = ENV.fetch('BH_SUMMARY_WORDS', '').split.to_set
-        overview.call(list_files.call(name).grep(/\.(rb|py|go|rs|java|kts?|php|swift|c|h|cc|cpp|cxx|hpp|hh|hxx|cs|[cm]?[tj]s|[tj]sx)\z/i), words)
+        overview.call(list_files.call(name).grep(sources), words)
         next
       end
       matches = !auto && File.file?(name) ? [name] : resolve_files.call(name, files ||= list_files.call('.'))
@@ -329,7 +372,7 @@ cmd 'summary', opt: '[<paths...>]' do |paths| # List files, show files under 10 
   end
 end
 
-cmd 'view', opt: '[--store] [--full] [-k|--keyword <REGEX>] <locations:file:any:linerange...>' do |store, full, keyword, locations| # Numbered lines; -k adds rg hits to indexes; --full bypasses previews; --store rereads at purge
+cmd 'view', opt: '[--store] [--full] [-k|--keyword <REGEX>] <locations:file:any:linerange...>' do |store, full, keyword, locations| # -k: *hits ±1 line; --full and explicit ranges show text; --store rereads at purge
   requests = []
   locations.each do |arg, span|
     if !span && !requests.empty? && arg.match?(/\A(?:\d+(?:-\d*|\+\d+)?|-\d+)\z/)
@@ -352,7 +395,7 @@ cmd 'view', opt: '[--store] [--full] [-k|--keyword <REGEX>] <locations:file:any:
       end
       [matches.first, ranges]
     end
-    index = full ? [] : batch_index.call(views)
+    index = full || keyword ? [] : batch_index.call(views)
     views.each do |path, ranges|
       show_view.call(path, ranges, full, !store, index.include?(path), keyword)
       saved << [File.expand_path(path), full && ranges.empty? ? ['1-'] : ranges, keyword].compact if store

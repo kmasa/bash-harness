@@ -92,6 +92,19 @@ the last line, and ranges include both ends. Directives can appear in any order.
 | `@@3\|CMD` or `@@3,8\|CMD` | Filter a line or range |
 | `@@\|CMD` | Filter the whole file |
 
+Use `/REGEX/` instead of a line number to match an original line (Ruby regex,
+escape `/` as `\/`). A single address or range start must match exactly one
+line. A regex range end selects the first match **after** the start, without
+wrapping. Missing or ambiguous addresses abort the entire patch.
+
+```bash
+aaed config.ts <<'EOF'
+@@/groupOrder: null,/a
+      shardStrategy: null,
+@@/^function oldName/,/^}$/d
+EOF
+```
+
 On the first input line only, `aaed` accepts a missing `@@` on an addressed
 `i`, `a`, `c` or `d` command (e.g. `60,61c`) and warns on stderr.
 After this warning, another such line anywhere in the patch aborts the entire edit.

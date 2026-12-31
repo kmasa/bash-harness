@@ -1,2 +1,8 @@
+/capture.py
 /runtime/
 node_modules/
+/lab/data/
+/lab/work/
+/lab/cache/
+/lab/cache.old/
+/lab/**/__pycache__/

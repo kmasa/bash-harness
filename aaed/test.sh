@@ -166,6 +166,25 @@ printf 'a\nb\nc' > "$file"
 printf '@@1x$\n' | "$@" "$file"
 printf 'c\nb\na' | diff -u - "$file"
 
+printf 'end\nclass User\nx/y\nend\nend\ngroupOrder: null,\n' > "$file"
+cp "$file" "$dir/original"
+for bad in '@@/missing/d' '@@/^end$/d' '@@/[/d' '@@6,/end/d' '@@/class/,4d'; do
+  if printf '@@3d\n%s\n' "$bad" | "$@" "$file" 2>"$dir/error"; then exit 1; fi
+  grep -q 'no edits written' "$dir/error"
+  cmp "$dir/original" "$file"
+done
+"$@" "$file" <<'PATCH'
+@@/groupOrder: null,/a
+shardStrategy: null,
+@@/^class User/,/^end$/c
+new
+@@1t/groupOrder/
+PATCH
+printf 'end\nnew\nend\ngroupOrder: null,\nshardStrategy: null,\nend\n' | diff -u - "$file"
+printf 'a/b\n日本語\n' > "$file"
+printf '%s\n' '@@/a\/b/|tr a-z A-Z' '@@/^日本語$/i' 'inserted' | "$@" "$file"
+printf 'A/B\ninserted\n日本語\n' | diff -u - "$file"
+
 seq 50000 > "$file"
 "$@" "$file" <<'EOF'
 @@|cat

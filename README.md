@@ -1,12 +1,22 @@
 # bash-harness
 
-**2 tools. Fewer turns.** Replace [Pi](https://pi.dev/)'s built-in coding tools with `bash` for commands and file edits and `media` for viewing local images. Run commands in parallel, reuse saved output, and write Bash without JSON escaping in Freeform mode.
+A [Pi](https://pi.dev/) extension for inspecting code, making changes, and running tests with fewer round trips. Keep working in one Pi session and refer back to earlier logs and decisions.
 
-[![Terra refactoring, median turns: stock Pi 12, BH / JSON 3, BH / Freeform 3.](docs/terra.svg)](#benchmarks)
+[![Astra on cattrs: all six runs passed 76 tests. Median estimated cost was $1.71 with BH and $3.75 with stock Pi. BH cost 54.4% less than stock Pi.](docs/rapid3-astra.svg)](#rapid3)
 
-118 of 120 runs passed across stock Pi and bash-harness. [Results by model](#benchmarks)
+**With Astra, median estimated cost was 54.4% lower than with stock Pi. What about your model?**
 
-[日本語](README.ja.md) · [Usage guide](USAGE.md) · [AFK review and DeepSWE](#afk-mode)
+Already using Pi on Linux? With [Docker and the other prerequisites](benchmark/README.md#rapid3) in place, run these commands to compare. No extra Pi configuration or extension installation needed.
+
+```sh
+git clone https://github.com/kmasa/bash-harness.git
+cd bash-harness
+./benchmark.sh
+```
+
+The script uses your saved Pi model, thinking level, and credentials to run the same task once with and once without the extension. It asks before using your model quota. Compare tests passed, elapsed time, tokens, and estimated cost when pricing is available.
+
+[日本語](README.ja.md) · [Usage guide](USAGE.md) · [Astra results and data](#rapid3) · [Four-model comparison](#benchmarks)
 
 ## Install
 
@@ -14,29 +24,54 @@
 pi install npm:bash-harness
 ```
 
+Ask Pi to work as usual. Instead of its standard file tools, Pi uses Bash to inspect files, edit code, and run tests. It can still view local images.
+
+**Before you run it:** Bash runs with Pi’s permissions without asking for confirmation on each command. On the first prompt, Pi may send relevant file information to the model without displaying it in chat.
+
+<details>
+<summary>Supported platforms and requirements</summary>
+
 - **Linux** (x64 / arm64) and **macOS** (Intel / Apple silicon): Bash, `curl`, `tar`, and `sha256sum` (`shasum` on macOS).
 - **Windows** (x64): install [Git for Windows](https://gitforwindows.org/) in its default location. Pi runs Git Bash directly. No WSL required.
 - **Ruby 4.0.10:** downloaded and SHA-256 verified during installation. Windows uses the built-in `curl.exe` and `tar.exe`.
 - Allow install scripts. `bh summary` and `bh search` use `rg`.
 
-## How it works
+</details>
 
-**BH / JSON — combine multiple operations in one tool call**
+## How bash-harness reduces costs
 
-- Read several files in one call, then edit and run tests in the next.
-- Run independent operations in parallel, such as checking a diff and running tests.
-- Revisit specific lines of saved output by ID without rerunning the command.
+### Bash sessions
 
-**BH / Freeform — write Bash directly instead of encoding it as a JSON string**
+Instead of making a separate tool call for each command, Pi can run several lines of Bash in one call. For example, to find a function in both the source and the tests:
 
-- OpenAI Responses custom tools let the model use literal line breaks and quotes.
-- Only the input format changes. Batching, parallel execution, and saved output work the same way.
+```bash
+name=parse_duration
+for dir in src tests; do
+  rg -n "$name" "$dir"
+done
+```
 
-**Press Esc to stop waiting without stopping the work.** The running foreground statement moves to the background, and BH skips the remaining statements in that block. During `bh wait`, Esc cancels only the wait. You can work on something else, then use the ID from the automatic background update in `bh wait 002` to resume waiting. [Checking and stopping jobs](USAGE.md#background-jobs-and-limits)
+Within a call, commands run from top to bottom in the same shell. The model can use variables and `for` loops just as it learned them from shell scripts. The goal is to spend less reasoning on clever one-liners and make fewer round trips between commands.
 
-**Example: adding a Python test with [`aaed`](aaed/README.md) inside Bash**
+<details>
+<summary>Continuing a long task in one Pi session</summary>
 
-These examples show the same patch in both input formats.
+“Check the log from the test that just failed and fix the cause.” You don’t need to paste the log back into chat. Each Bash command gets an ID such as `003`. Pi can search the saved output with `bh log 003 -k 'error'` without rerunning the test.
+
+- **Ask for something else while tests run.** Press `Esc` during a Bash command to let it finish in the background. Pi skips the remaining statements in that block and notifies you when the job finishes. [Check or stop jobs](USAGE.md#background-jobs-and-limits)
+- **Keep decisions in view.** Open `/bh memo` to share decisions and outstanding work with Pi. When older tool output drops out of the model’s context, Pi gets the memo again. Logs remain accessible by ID until you quit Pi.
+- **Trace earlier decisions after compaction.** Automatic compaction and `/compact` without arguments keep the opening request, recent conversation, and references to the original messages in between. Use `/bh compact off` to restore Pi’s standard summaries. [Settings and commands](USAGE.md#context-budget)
+
+</details>
+
+### Freeform
+
+Ask Pi to add a test for negative durations. The model needs to send code with quotes and line breaks to Bash. In JSON, it has to escape those characters inside a string. With Freeform, it can write the command just as you would paste it into a terminal.
+
+Freeform is available on supported OpenAI Responses models. With JSON, Pi can still batch commands and revisit saved logs. [Compare time and cost across four models](#json-vs-freeform)
+
+<details>
+<summary>Code example: adding the same Python test with JSON and Freeform</summary>
 
 JSON — line breaks become `\n` and Python quotes become `\"`:
 
@@ -55,53 +90,54 @@ aaed tests/test_durations.py <<'EOF'
 EOF
 ```
 
-## AFK mode
-
-Use `/bh afk on` when you step away. The agent is encouraged to try alternatives within existing permissions. `bh wait` defaults to 300 seconds instead of 20. AFK does not request another review or a completion keyword. Off by default. [Settings and behavior](USAGE.md#context-budget)
-
-### DeepSWE: 6 more passes, no passes lost
-
-On [102 scored tasks](bench/hlb/results/0.5.5/hf-deep-055-fix/review.csv), we graded the patch at first DONE and the final patch from the **same AFK run**. This was not an independent AFK-off comparison.
-
-| BH 0.5.5 · Qwen4-35B-A3B-FP8 (high) | First DONE | After review |
-|---|---:|---:|
-| Passed | 51/102 | **57/102** |
-| Pass rate | 50.00% | **55.88% (+5.88 pp)** |
-
-**1st of 29 by cost-adjusted score (94.02)** in our unofficial DeepSWE comparison. BH ranked 9th by pass rate and 2nd by cost.
-
-We weighted normalized pass rate at 70% and cost efficiency at 30%, using [Harness Leaderboard v0.1.24](https://huggingface.co/spaces/harness-hub/harness-leaderboard) prices. We compared [one local run per task](bench/hlb/results/0.5.5/hf-deep-055-fix/results.csv) with three runs each for 28 harnesses (excluding `rlm`) on the same 102 tasks. Recalculate with `python3 bench/hlb/board.py 055-fix`.
-
-<details>
-<summary>What changed and what review cost</summary>
-
-| Newly passing task | New requirement tests passed at first DONE | Final |
-|---|---:|---:|
-| anko-default-function-arguments | 1/2 | 2/2 |
-| arktype-json-schema-refs-dependencies | 23/25 | 25/25 |
-| bandit-incremental-cache-control | 87/88 | 88/88 |
-| dynamodb-toolbox-lazy-recursive-schemas | 15/37 | 37/37 |
-| ink-grid-box-layout | 24/25 | 25/25 |
-| pebble-durability-wait-apis | 13/59 | 59/59 |
-
-In Pebble, a failed sync could leave callers waiting forever. The agent reproduced the hang, propagated the error to waiters and ran race tests. In DynamoDB Toolbox, it fixed stack overflows on recursive schemas and corrected the types.
-
-Review changed 98 of 102 patches. Partial scores rose on 7 tasks, stayed flat on 90 and fell on 5. Review added a median of 2 min 8 s. Based on patch timestamps and session usage, we estimate $3.655 through first DONE and $1.134 afterward (23.7% of total cost, or **$0.189 per additional pass**). These estimates use local pricing, not leaderboard prices.
-
 </details>
+
+### aaed
+
+[`aaed`](aaed/README.md) is a small editing language inspired by `sed` and `ed`. It lets the model use familiar line numbers and regular expressions to specify just the changes instead of rewriting the whole file.
+
+Suppose you ask Pi to document a setting in `config.py` and change the timeout to 30 seconds. Pi can check line numbers with `bh view` and make both changes in one call:
+
+```bash
+aaed config.py <<'EOF'
+@@1i
+# Network settings
+@@/^TIMEOUT = /c
+TIMEOUT = 30
+EOF
+```
+
+Unlike `ed`, `aaed` matches both line numbers and patterns against the **original file** for each call. Inserting a line at the top doesn’t shift later addresses.
+
+Here’s the preview Pi gets back. `+` marks an insertion and `*` a replacement. Adding the comment at the top moved `TIMEOUT` from line 3 to line 4.
+
+```text
++1 # Network settings   |
+ 2 HOST = "localhost"   |
+ 3 PORT = 8080          |
+*4 TIMEOUT = 30
+ 5 RETRIES = 3          |
+```
+
+The preview shows the replacement in full with up to three lines of context on either side. Lines ending in `|` (context, additions, and deletions) show up to 24 characters including the line number. Pi can check what changed and where without reading the whole file again.
 
 ## Benchmarks
 
-BH versions: 0.7.4 for all four models.
+### JSON vs Freeform
 
-- Each value is the median of five runs. Bars are relative to `stock-pi` for each task and model.
+**JSON vs Freeform: two ways to send the same Bash commands.** On both tasks, Freeform had a lower median estimated cost than JSON on Terra, Sol and Astra. JSON cost less on Luna. JSON passed 40 of 40 runs and Freeform passed 39 of 40.
+
+BH versions: 0.7.5 for all four models.
+
+- Charts show BH / JSON and BH / Freeform medians over five runs each. Compare bar lengths within the same task, model and metric.
+- The [full CSV](benchmark/published.csv) also includes stock Pi. BH cost more than stock Pi in three of eight bug fix comparisons and less in all eight refactoring comparisons. Overall, 119 of 120 runs passed.
 - Each model response counts as one turn, including the final answer. Parallel tool calls in the same response count as one turn.
 
-### Task 1: Bug fix
+#### Task 1: Bug fix
 
 ![Bug fix: time, turns and estimated cost](docs/openai-bugfix.svg)
 
-### Task 2: Refactoring
+#### Task 2: Refactoring
 
 ![Refactoring: time, turns and estimated cost](docs/openai-refactor.svg)
 
@@ -110,53 +146,49 @@ BH versions: 0.7.4 for all four models.
 
 - Two [pi-harness-eval](https://github.com/pungggi/pi-harness-eval) tasks, five runs per model, setup, and task.
 - Pi 1.10.0, OpenAI Responses, medium reasoning effort.
-- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20261231-111853 / 20261231-111853; Terra: 20261231-111853 / 20261231-111853; Sol: 20261231-111853 / 20261231-111853; Astra: 20261231-111853 / 20261231-111853
 - Both BH modes used the same prompt and execution logic. Only the input format differed.
 - Medians were calculated separately for each metric, including failed runs.
 - Elapsed time includes retry delays within a scored run. API errors do not count as turns.
-- API interruptions: reran only the 1 ungraded attempts under the same settings. Only replacements were counted; graded failures were not rerun. Luna / BH JSON / bug fix / #1
+- AFK disabled, up to 24 concurrent runs. Batch for all four models (stock Pi and BH): 20270101-022253.
+- The runner stopped while 24 trials were in progress. We graded their completed worktrees without rerunning them and estimated their durations from the PID file and final event timestamps.
+- API interruptions: reran only the 1 ungraded attempts under the same settings. Only replacements were counted; graded failures were not rerun. Luna / BH JSON / refactoring / #2
 - Costs are Pi estimates, not billed amounts.
-- Bug fix: stock Pi 19/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 19/20
+- Bug fix: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 19/20
 
 </details>
 
-### Check the numbers or run your own comparison
+#### Check the published numbers
 
-From a Git checkout, rebuild the charts' medians from [all 120 runs](benchmark/published.csv) with Python 3.11+. No API key or Docker needed.
+With Python 3.11+, recalculate the medians and pass counts from [all 120 runs](benchmark/published.csv). No API key or Docker required. Open the HTML path printed on the last line in your browser.
 
 ```sh
 ./benchmark/run.sh published
 ```
 
-To run Task 2 once per setup with your own model, start Docker and export `EVAL_API_KEY`, `EVAL_BASE_URL` and `EVAL_MODEL` for a Chat Completions endpoint. **Uses paid API calls.**
+### Rapid3
+
+**Implementing partial recovery in cattrs with Astra.** The task was to recover valid parts of a data structure when other parts fail conversion. Median estimated cost with BH was **54.4% lower than stock Pi**.
+
+| Harness | Run 1 | Run 2 | Run 3 | Passed all 76 tests |
+|---|---:|---:|---:|---:|
+| **bash-harness 0.7.5** | $1.63 | $1.71 | $2.70 | **3/3** |
+| Stock Pi | $3.78 | $3.75 | $3.19 | 3/3 |
+
+- Local evaluation on one DeepSWE Lite task, `cattrs-partial-structuring-recovery`, with GPT-6.3 Astra medium. Three runs per harness, not an official ranking or a suite-wide average.
+- We ran 69 new tests and 7 regression tests against the working tree at completion or the 300-second cutoff. One BH run and two stock Pi runs reached the limit. All three BH runs also passed on committed changes alone.
+- We reused saved stock Pi runs. Costs are estimates. The percentage uses medians before rounding to cents.
+
+[All six runs (CSV)](benchmark/rapid3-astra.csv) · [Chart source](benchmark/rapid3-astra.py) (`python3 benchmark/rapid3-astra.py`)
+
+The benchmark uses your Pi default model, thinking level and credentials. Run from the repository root on Linux with Docker:
 
 ```sh
-./benchmark/run.sh
+./benchmark.sh           # One run per side; asks before using model quota
+./benchmark.sh -n 3      # Compare medians over three runs per side
+./benchmark.sh --check   # Local Rapid3 proxy check; no login or model calls
+./benchmark.sh --rapid3  # Published settings, three runs per side, CSV and charts
 ```
 
-- The last line is the absolute path to the HTML report. Open it in a browser.
-- Live runs compare stock Pi with the current BH / JSON checkout, not the three-way Freeform benchmark. [Options and resume behavior](benchmark/README.md)
+Both sides use pinned Pi without other extensions. BH comes from Git HEAD. Credentials stay on the host. For `--rapid3`, sign in to OpenAI via Pi's `/login` with access to Astra. No separate API key is needed.
 
-## Compaction
-
-### Automatic compaction and `/compact`
-
-- Pi decides when to compact. BH replaces the summary step without calling an LLM.
-- **Chat:** keep the opening message in full, plus up to 5k tokens of recent messages.
-- **Older messages:** keep the speaker and a link to the original text, including progress updates.
-- **Tools:** keep up to 2k tokens of recent tool calls and results. Parallel calls and their results stay together.
-- **Exception:** `/compact` with instructions still uses Pi’s default summary.
-- **Session override:** `/bh compact off` restores Pi’s default for both automatic and manual compaction.
-
-### Automatic tool history cutoff
-
-- Independently of compaction, BH removes older tool calls and results from model input while keeping user text.
-- Automatic and manual cutoff drop progress text attached to tool calls. Replies over 8 lines keep the first 3 and last 5. Read originals with `cat "$bh/chat/ID"`; use `bh history` to find command IDs.
-- `U2k A12k T10k @6k`: estimated user text, assistant text, tools and tokens until warning. `@1k<` means under 1k. The 30k chat warning does not trigger compaction.
-- At 30k U+A+T by default, the countdown starts at `@15t`. Every additional 10k updates the announced range without extending the countdown. Parallel calls count once.
-- Only the last announced range is purged, except at 90% of the model window, when BH purges immediately. Saved Bash output remains readable by ID until Pi restarts.
-- `/bh memo` opens the shared `$bh/memo` file. By default, BH reloads its latest contents after each tool purge. `/bh memo off` disables this carryover for the session without deleting the file. Use `/bh memo on` to restore it, or `/bh config memo on|off` to save the preference.
-
-[Settings and `/bh` commands](USAGE.md#context-budget)
-
-**Before you run it:** Bash runs with Pi’s permissions without asking for confirmation. On the first prompt, BH may send a project overview and matching source files to the model without displaying them in chat.
+[Requirements, cost calculation and resuming a run](benchmark/README.md#rapid3)

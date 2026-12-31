@@ -1,1 +1,0 @@
-a=$(bh spawn CMD...) starts a background job. bh wait ID... or bh wait all waits up to {waitSeconds}s and returns exit status. Only job status is reported automatically.

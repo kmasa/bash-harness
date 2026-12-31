@@ -189,7 +189,8 @@ Keep model identity.
   assert.equal(initial.includes('<skills>'), !startup);
   const boost = /V-model|map each requirement|Extend existing functions/;
   assert.doesNotMatch(initial, boost);
-  assert.match(initial, startup ? /up to 300s/ : /up to 20s/);
+  assert.doesNotMatch(initial, /No one is available|bh spawn|bh wait|bh log|bh history/);
+  assert.match(initial, startup ? /After 300s/ : /After 3s/);
   assert.doesNotMatch(initial, /AFK_TASK_DONE/);
   const command = args => hooks.command.handler(args, { ui: { notify() {} } });
   await command('boostthink on');
@@ -199,7 +200,8 @@ Keep model identity.
   const project = async (messages = []) => (await hooks.context({ messages }, {})).messages;
   assert.deepEqual(await project(), []);
   await toggle('on');
-  assert.match(prompt(), /up to 300s/);
+  assert.match(prompt(), /After 300s/);
+  assert.doesNotMatch(prompt(), /No one is available/);
   assert.doesNotMatch(prompt(), /<skills>|available_skills/);
   assert.match(prompt(), /Keep project rules\.[\s\S]*Keep model identity\./);
   assert.equal(bash()?.content[0].text ?? 'ok', 'ok');
@@ -207,7 +209,7 @@ Keep model identity.
   assert.equal(stop('Incomplete'), undefined);
   assert.deepEqual(await project(), []);
   await command('config afk off');
-  assert.match(prompt(), /up to 20s/);
+  assert.match(prompt(), /After 3s/);
   assert.match(prompt(), /<available_skills>example/);
   assert.doesNotMatch(prompt(), /No one is available/);
   assert.equal(JSON.parse(readFileSync(join(dir, 'bash-harness.json'), 'utf8')).afk, false);
@@ -231,17 +233,11 @@ Use bash to load a skill's file when the task matches its description.
 - Be concise in your responses
 </rules>`));
   assert.doesNotMatch(systemPrompt, /\[afk\]|V-model/);
-  assert.match(systemPrompt, /3s\/statement/);
-  assert.match(systemPrompt, /bh spawn .*bh wait/);
-  assert.doesNotMatch(systemPrompt, /#!bash|#!wait|#\^/);
-  assert.match(systemPrompt, /Small tasks: aim for two calls\. Be concise\./);
-  assert.match(systemPrompt, /Preserve existing constraints\. Check negative cases too\./);
-  assert.match(systemPrompt, /bh view \[-k REGEX\] FILE1 FILE2.*bh view FILE:20-60/);
-  assert.ok(!systemPrompt.includes("rg -n '^'"));
-  assert.doesNotMatch(systemPrompt, /Use `bh check/);
-  assert.ok(systemPrompt.includes("For patches use aaed, not Python/sed/ed."));
-  assert.ok(systemPrompt.includes("Batch ed-style commands in ONE aaed heredoc per file. Unlike ed, all @@ addresses use ORIGINAL line numbers:"));
-  assert.doesNotMatch(systemPrompt, /break it in a copy/);
+  assert.match(systemPrompt, /After 3s/);
+  assert.match(systemPrompt, /prefer bh view -k REGEX/);
+  assert.match(systemPrompt, /ONE aaed heredoc.*ORIGINAL file/);
+  assert.ok(systemPrompt.includes('@@/start/,/end/c'));
+  assert.doesNotMatch(systemPrompt, /bh check/);
 });
 test('Bash drops extra JSON fields before validation but still requires input', () => {
   const tools = {};
@@ -418,6 +414,7 @@ test('Bash keeps both ends of large output but bh view and saved logs stay compl
       assert.match(failure, /stderr +\|/);
       assert.doesNotMatch(failure, /log: |15 +\|/);
     }
+    assert.ok((await run(`bh log ${id} '^2$'`)).includes('2:2\n17\n18\n19\n20\nstderr'));
     assert.ok((await run(`tail -2 "$bh/${id}/log"`)).includes('20\nstderr'));
     assert.ok((await run(`cat "$bh/${id}/log"`)).includes('1\n2\n3\n'));
   }
@@ -442,6 +439,8 @@ test('progress frames collapse on explicit reads but background notices contain 
   assert.doesNotMatch(fg, /\r/);
   assert.ok(fg.includes(` $ ${cmd.slice(0, 20)}…\n`));
   assert.doesNotMatch(await run(`${cmd} | cmp - "$bh/001/log"`), /\$\?=/);
+  const frames = await run(String.raw`printf 'start\r\r50%%\r100%%\r\r\n\r\nend\r\r'`);
+  assert.ok(frames.endsWith('100%\n\nend\n'));
   assert.match(await run("sleep 1"), /\n\[\w+\] [1-9]\d*sec\n$/);
   assert.match(await run('false'), /\$\?=1(?: \d+sec)?\n/);
   const bg = await run(`bh spawn ${cmd}`);
@@ -474,7 +473,7 @@ test('reload keeps running jobs, scratch files and saved output IDs', { timeout:
     return {
       run: async input => (await tool.execute('test', { input }, undefined, undefined, ctx)).content[0].text,
       async user(excludeFromContext) {
-        const command = 'cat "$bh/001/log"';
+        const command = 'cat "$tmp/001/log"';
         const { operations } = hooks.user_bash({ command, excludeFromContext }, ctx);
         let output = '';
         const { exitCode } = await operations.exec(command, ctx.cwd, { onData: data => { output += data; } });
@@ -678,7 +677,7 @@ test('user prompt includes pending BG output as a purgeable no-op Bash call', { 
   const { message } = await send();
   assert.match(message.content, /^\[\w+\] \d+sec$/);
   const messages = [user, { ...message, role: 'custom', timestamp: 2 }];
-  const context = async () => (await hooks.context[0]({ messages }, ctx)).messages;
+  const context = async () => (await hooks.context[0]({ messages }, ctx)).messages.slice(4);
   const result = await context();
   assert.deepEqual(result.map(m => m.role), ['user', 'assistant', 'toolResult']);
   assert.equal(result[1].content[0].arguments.input, ': # background');
@@ -745,34 +744,53 @@ test('initial harness transcript stays visible and pinned; purge takes one statu
     model: { api: 'openai-responses', provider: 'test', id: 'test' } };
   await hooks.session_start[0]();
   t.after(() => hooks.session_shutdown[0]());
-  const { message } = await hooks.before_agent_start[0]({ prompt: 'benchmark/report.py box.go item.rs ignored.txt' }, ctx);
-  assert.equal(message.details.input, 'bh quick\nbh summary benchmark/report.py box.go item.rs\nbh summary');
+  const { message } = await hooks.before_agent_start[0]({ prompt: 'benchmark/report.py test/a.ts box.go item.rs ignored.txt' }, ctx);
+  assert.equal(message.details.input, ': # file hints');
   assert.equal(message.display, true);
-  assert.match(message.content, /bh quick\nbh view/);
-  assert.doesNotMatch(message.content, /bh (search|check|gcheck)\b/);
-  assert.match(message.content, /== benchmark\/report.py/);
-  assert.match(message.content, /aaed FILE <<'EOF'\n@@1i/);
-  assert.doesNotMatch(message.content, /aaed - AI Agent Editor/);
-  assert.match(message.content, /^\[001\] .* \$ bh quick/);
-  assert.match(message.content, /\[003\] \$ bh summary\n/);
+  assert.match(message.content, /^Possibly relevant files:\n/);
+  assert.doesNotMatch(message.content, /bh (quick|summary|view)|aaed|PATH:|git status/);
+  assert.match(message.content, /^(benchmark\/report\.py|\d+ matches for report\.py)$/m);
+  assert.doesNotMatch(message.content, /== benchmark\/report\.py/);
+  assert.ok(message.content.length <= 4000);
+  assert.equal(await hooks.before_agent_start[0]({ prompt: 'zznonexistentword' }, ctx), undefined);
   assert.ok(render(message, { expanded: false }));
   const messages = [{ role: 'user', content: 'benchmark/report.py', timestamp: 1 },
     { ...message, role: 'custom', timestamp: 2 }];
-  const context = async () => (await hooks.context[0]({ messages: [...messages] }, ctx)).messages;
+  const projected = async messages => (await hooks.context[0]({ messages }, ctx)).messages;
+  const context = async () => (await projected(messages)).slice(4);
+  const example = (await projected(messages)).slice(0, 4);
+  assert.deepEqual(example.map(m => m.role), ['assistant', 'toolResult', 'assistant', 'toolResult']);
+  const call = example[0].content[0];
+  assert.equal(call.id, example[1].toolCallId);
+  assert.equal(call.name, 'bash');
+  assert.match(call.arguments.input, /mkdir .*instruction[\s\S]*bh view -k[\s\S]*@@\/\^def greet/);
+  assert.match(example[1].content[0].text, /\*1 def greet[\s\S]*Hello, BH!$/);
+  const ls = example[2].content[0];
+  assert.equal(ls.name, 'bash');
+  assert.notEqual(ls.id, call.id);
+  assert.equal(ls.id, example[3].toolCallId);
+  assert.equal(ls.arguments.input, 'cd "$tmp"\nls');
+  assert.match(example[3].content[0].text, /\[008\] \$tmp \$ cd "\$tmp"\n\[009\] \$ ls\n001\n[\s\S]*\ninstruction$/);
+  assert.deepEqual((await projected([{ role: 'user', content: 'unrelated', timestamp: 7 }])).slice(0, 4), example);
+  assert.deepEqual(await projected([]), []);
+  const other = await hooks.context[0]({ messages }, { ...ctx, model: { ...ctx.model, api: 'anthropic-messages' } });
+  assert.equal(other.messages[0].role, 'user');
   const first = await context();
   assert.deepEqual(first.map(m => m.role), ['user', 'assistant', 'toolResult']);
   assert.deepEqual(first[0], messages[0]);
   assert.equal(first[1].content[0].id, first[2].toolCallId);
-  assert.match(first[1].content[0].arguments.input, /^bh quick\n/);
+  assert.equal(first[1].content[0].arguments.input, ': # file hints');
   assert.equal(first[1].content[0].name, 'bash');
   const run = cmd => tool.execute('test', { input: cmd }, undefined, undefined, ctx);
+  const check = await run('cat "$tmp/instruction/hello.py" "$tmp/007/log"; wc -l < "$tmp/instruction/gh"');
+  assert.match(check.content[0].text, /assert greet\("BH"\)[\s\S]*Hello, BH!\n[1-9]\d*/);
   await run('echo next-step > "$bh/note"');
   await run(`printf 'skip\\noriginal\\nend\\n' > "$bh/sample.ts"
 bh view --store "$bh/sample.ts:2-2"
 bh view --store "$bh/sample.ts:2-2"
 printf 'skip\\nnew-value\\nend\\n' > "$bh/sample.ts"`);
   await run(`cat >> "$bh/bashrc" <<'HOOK'
-echo called >> "$bh/hook-count"
+echo called >> "$tmp/hook-count"
 echo "hook-count: $(wc -l < "$bh/hook-count" | tr -d ' ')"
 bh view "$bh/sample.ts:2" | grep '^2 ' | sed 's/^/hook-read:/'
 HOOK`);
@@ -788,6 +806,7 @@ HOOK`);
   await run('echo before-purge');
   messages.push({ role: 'custom', customType: 'tool-purge', timestamp: 3 });
   const after = await context();
+  assert.deepEqual((await projected(messages)).slice(0, 4), example);
   assert.deepEqual(after.slice(0, 3), first);
   assert.match(after[3].content, /exit=0 .*echo before-purge/);
   assert.match(after[3].content, /next-step/);
@@ -832,7 +851,7 @@ test('long user input is auto-read once in context and expires with manual or au
     ui: { setStatus(k, v) { status[k] = v; } }, model: { api: 'openai-responses', provider: 'test', id: 'test' } };
   await hooks.session_start[0]();
   t.after(() => hooks.session_shutdown[0]());
-  const context = async (...rest) => (await hooks.context[0]({ messages: [structuredClone(user), ...rest] }, ctx)).messages;
+  const context = async (...rest) => (await hooks.context[0]({ messages: [structuredClone(user), ...rest] }, ctx)).messages.slice(4);
   const first = await context();
   assert.deepEqual(first.map(m => m.role), ['user', 'assistant', 'toolResult']);
   assert.match(first[0].content[0].text, /row 100\n… .*cat "\$bh\/chat\/abc123".*\nrow 102/);
@@ -888,7 +907,7 @@ test('shared memo: opt in, Bash and editor changes, purge, resume', async t => {
     return (changed ?? result).content[0].text;
   };
   const prompt = () => hooks.system({ systemPrompt: '' }).systemPrompt;
-  const memoHint = /Purge keeps.*\nKeep progress and next steps in "\$bh\/memo"/;
+  const memoHint = /Keep progress and next steps in "\$bh\/memo"/;
   await hooks.command.handler('afk on', ctx);
   assert.match(await run('echo "$BH_WAIT_SECONDS"'), /\n300\n/);
   assert.doesNotMatch(prompt(), memoHint);

@@ -1,0 +1,20 @@
+# Bash example in a disposable scratch directory
+mkdir "$tmp/instruction"
+cd "$tmp/instruction"
+aaed hello.py <<'EOF'
+@@1i
+def greet(name):
+    return name
+
+print(greet("BH"))
+EOF
+git --help >> gh
+bh view -k 'greet|^   add ' hello.py gh
+aaed hello.py <<'EOF'
+@@/^def greet/,/^    return/c
+def greet(name):
+    return f"Hello, {name}!"
+@@4i
+assert greet("BH") == "Hello, BH!"
+EOF
+python3 hello.py

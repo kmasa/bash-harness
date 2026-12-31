@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 468" width="960" height="468" role="img" aria-labelledby="title">
+<title id="title">GPT-6.3 Astra · cattrs — Median estimated cost vs. Stock Pi: −54.4% · 76/76</title>
+<defs>
+  <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#102539"/><stop offset="1" stop-color="#09121f"/></linearGradient>
+  <pattern id="saved" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M-1 1l2 -2M0 10L10 0M9 11l2 -2" stroke="#286258" stroke-width="2"/></pattern>
+</defs>
+<rect width="960" height="468" rx="22" fill="url(#bg)"/>
+<g font-family="Arial, 'Yu Gothic', 'Hiragino Sans', sans-serif" fill="#f3f8ff">
+<path d="M39 31l10 9 -10 9m16 0h12" stroke="#62efd0" stroke-width="4" fill="none"/>
+<text x="82" y="48" font-size="23" font-weight="bold">GPT-6.3 Astra <tspan fill="#a8bdd4" font-weight="normal"> / medium</tspan></text>
+<text x="920" y="48" text-anchor="end" fill="#a8bdd4" font-size="22">Rapid3  /  cattrs</text>
+<path d="M40 71H920M40 224H920M480 97V199" stroke="#344960"/>
+<g font-weight="bold" text-anchor="middle">
+<text x="260" y="156" font-size="84" fill="#62efd0">−54.4%</text>
+<text x="717" y="156" font-size="80">76<tspan fill="#7792aa"> / </tspan>76</text>
+</g>
+<g font-size="21" text-anchor="middle" fill="#c9d8e8">
+<text x="260" y="196">Median estimated cost vs. Stock Pi</text><text x="712" y="196">Tests passed in every run</text>
+</g>
+<rect x="238" y="267" width="558" height="27" rx="5" fill="url(#saved)"/>
+<text x="40" y="289" font-weight="bold" font-size="25">bash-harness</text>
+<rect x="238" y="267" width="254.46" height="27" rx="5" fill="#62efd0"/>
+<text x="920" y="290" font-weight="bold" font-size="29" text-anchor="end" fill="#62efd0">$1.71</text>
+<text x="40" y="359" font-weight="bold" font-size="25">Stock Pi</text>
+<rect x="238" y="337" width="558.00" height="27" rx="5" fill="#819ab7"/>
+<text x="920" y="360" font-weight="bold" font-size="29" text-anchor="end" fill="#f3f8ff">$3.75</text>
+<text x="40" y="437" fill="#a8bdd4" font-size="20">One DeepSWE Lite task  ·  3 runs per harness  ·  300s limit</text>
+<text x="920" y="437" text-anchor="end" font-size="20" fill="#a8bdd4">BH 0.7.5</text>
+</g></svg>

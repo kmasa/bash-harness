@@ -1,4 +1,3 @@
-Write raw Bash. Statements run sequentially; nonzero continues (use &&). Never run find /.
-3s/statement: timeout backgrounds it and skips the rest. 1 MiB stops execution.
-${logsPrompt}
-Purge keeps user messages, brief replies and initial Bash, not progress.
+Write raw Bash, not JSON. Do not double-escape backslashes or quotes.
+Use && to stop on failure. Never run find /.
+After {statementSeconds}s a statement runs in background; remaining statements are skipped. Output limit: 1 MiB.

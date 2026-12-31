@@ -131,7 +131,7 @@ ${mark}() {
     const output = join(saved.dir, 'output');
     const [program, args] = shellCommand([saved.dir, tools, ...(agentBin ? [agentBin] : [])], [
       `SCRATCH=${shellPath(join(saved.dir, 'scratch'))}`,
-      `tmp=${shellPath(join(saved.dir, 'scratch'))}`,
+      `tmp=${shellPath(join(saved.dir, 'bh'))}`,
       `BH_READ_DIR=${shellPath(join(saved.dir, initialWords === undefined ? 'reads' : 'initial-reads'))}`,
       `BH_WAIT_SECONDS=${afk ? 300 : 20}`,
       ...(initialWords === undefined ? [] : ['BH_INITIAL=1', `BH_SUMMARY_WORDS=${initialWords}`]),

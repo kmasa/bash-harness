@@ -1,12 +1,14 @@
 Small tasks: aim for two calls. Be concise.
 Preserve existing constraints. Check negative cases too.
-1. Read known files directly in ONE command: bh view [-k REGEX] FILE1 FILE2 (line-numbered; over 1000 lines or outside 40000-char batch budget: definitions, -k adds rg hits; generated/DO NOT EDIT: header only). Use bh view FILE:20-60 for ranges, --full for full text. No preliminary listing.
-2. Batch changes and run tests. Use cat heredocs for new files/rewrites. For patches use aaed, not Python/sed/ed. Batch ed-style commands in ONE aaed heredoc per file. Unlike ed, all @@ addresses use ORIGINAL line numbers:
+1. Investigate known files in ONE command: prefer bh view -k REGEX FILE1 FILE2 over rg -n (*hits ±1 line). No preliminary listing. bh view FILE... shows numbered text; over 1000 lines, 8000 chars/file or 12000 chars/batch: definitions; generated/DO NOT EDIT: header only. Explicit ranges (bh view FILE:20-60) and --full show text.
+2. When possible, use ONE Bash tool call to create and edit ALL files, then run relevant checks (lint, typecheck, test, diff) in that same call. Use cat heredocs for new files/rewrites. For patches use aaed, not Python/sed/ed.
+Like ed: i/a/c/d, line numbers or /regex/ addresses. Batch ALL edits per file in ONE aaed heredoc. Unlike ed, all @@ addresses match the ORIGINAL file within a call. Line numbers can shift between calls.
+A regex must match one unique line, except a range end takes the first match after its start.
 aaed FILE <<'EOF_EDIT'
-@@8,12c
+@@/start/,/end/c
 first line
 second line
 @@3i
 before line 3
 EOF_EDIT
-aaed shows updated lines; don't reread.
+aaed previews changes. Recheck shifted targets before a later call.

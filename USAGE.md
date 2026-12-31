@@ -22,7 +22,9 @@ two
 
 - For `[001]`, `cat "$bh/001/log"` reads combined stdout and stderr (including standalone `bh check`). The same directory contains `cmd`, `pid` and, after completion, `exit`. Inspect `cmd` before replaying with `bash "$bh/001/cmd"`; earlier shell state is not restored.
 - `echo "next step" > "$bh/note"` sets an optional session note shown by `bh status` and in the post-purge snapshot alongside running jobs.
+- `bh log 00f` shows the last five lines. `bh log 00f 'config|sequencer'` also shows up to 30 earlier matches. `bh log 00f -k REGEX` is equivalent.
 - `cat "$bh/chat/ID"` reads the original user or assistant text for `[chat:ID]` on the current branch. `bh history` lists the last 40 completed commands; `bh history git` filters by case-sensitive substring of the first command line. The index is `"$bh/index.jsonl"`.
+- `$tmp` and `$bh` point to the same directory, e.g. `cat "$tmp/00X/log"`. Do not clear it: it also holds logs and history.
 - `$SCRATCH` is shared across blocks. Copy anything you want to keep into your workspace. Saved scripts, logs and scratch files are temporary and are not restored when resuming Pi.
 - Use the standalone `media` tool with a `path` to view an image. Requires a model with image input.
 
@@ -45,7 +47,7 @@ BH stops managed jobs on session exit. For a persistent Linux service, use `sets
 
 | Limit | Behavior |
 | --- | --- |
-| 3 seconds per foreground statement | On timeout or Esc, the statement continues in the background and later statements are skipped. The timer pauses during `bh wait`. Managed jobs survive `/reload`. |
+| 3 seconds per foreground statement (300 in AFK) | On timeout or Esc, the statement continues in the background and later statements are skipped. The timer pauses during `bh wait`. Managed jobs survive `/reload`. |
 | 1 MiB per statement, stdout and stderr combined | Exceeding the limit stops the block (exit 125) and keeps the first MiB. Redirect large output to a file. |
 | 400,000 bytes of combined Bash output per tool call | Above this, the result gives sizes and IDs instead of output bodies. Retrieve selected lines with `sed -n '1,20p' "$bh/ID/log"`. |
 | Waiting for Bash arguments, including the first chunk | Show elapsed silence every second after 10 seconds. After 10 minutes, retry generation in the same session (up to 3 retries). Each chunk resets the timer. Manual cancellation never triggers a retry. |
@@ -53,9 +55,14 @@ BH stops managed jobs on session exit. For a persistent Linux service, use `sets
 
 In default mode, output over 200 lines or 16,000 characters (~4k estimated tokens) keeps up to 100 lines and 7,900 characters at each end, regardless of exit status. `cat`, `bh view` and `rg` bypass this preview limit. Use `cat "$bh/ID/log"` for the original output.
 
+`bh view` automatically expands smaller files first, up to 8,000 characters per file and 12,000 per call including headings and line numbers. Files over budget or over 1,000 lines get an index. Indexes, `-k` hits, explicit ranges and `--full` are outside this budget.
+`bh view -k REGEX FILE...` shows up to 30 matches per file (`*`) with one surrounding line on either side, including in generated files. Explicit ranges and `--full` take precedence over `-k`.
+
 ## Inspect a project
 
-On the first prompt of a new session, Pi sends the short `bh quick` guide and `bh summary` for source names in the prompt and the working directory to the model (up to 20,000 characters total).
+For OpenAI Responses, BH runs an `aaed` and `bh view` example followed by `ls` in `$tmp` (the same directory as `$bh`) on the first request. It prepends both Bash calls and their actual results to the first user message and reuses them on later turns. The files remain in `$tmp/instruction`.
+If BH finds candidate files for the first request, it adds up to 4,000 characters of file hints without sending file contents.
+Initial name extraction and reverse lookup in `bh summary` and `bh view` require at least four characters excluding directories and the final extension. Explicit paths to existing files still work regardless of length.
 
 ```bash
 bh skill

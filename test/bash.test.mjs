@@ -196,12 +196,12 @@ test('spawn errors reject the block without crashing Node', async t => {
   await assert.rejects(run(['echo ok'], `${saved.dir}/missing`, saved), { code: 'ENOENT' });
 });
 
-test('tmp aliases SCRATCH across blocks in one session', async t => {
+test('tmp aliases bh across blocks, separate from SCRATCH', async t => {
   const saved = await Blocks.create();
   t.after(() => saved.close());
-  await run(['echo hello > "$tmp/sample"'], process.cwd(), saved);
-  const [piece] = await run(['cat "$SCRATCH/sample"'], process.cwd(), saved);
-  assert.equal(await readFile(piece.log, 'utf8'), 'hello\n');
+  await run(['echo hello > "$tmp/sample"', 'echo saved'], process.cwd(), saved);
+  const [piece] = await run(['test "$tmp" = "$bh" && test ! -e "$SCRATCH/sample" && cat "$bh/sample" "$tmp/002/log"'], process.cwd(), saved);
+  assert.equal(await readFile(piece.log, 'utf8'), 'hello\nsaved\n');
 });
 
 test('sed -i previews old/new line numbers without changing stdout or child scripts', async t => {
