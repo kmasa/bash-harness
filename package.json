@@ -1,7 +1,7 @@
 {
   "name": "bash-harness",
-  "version": "0.7.5",
-  "description": "2 tools. Fewer turns. A Pi extension with bash for commands and file edits and media for viewing local images. Write Bash directly in Freeform mode.",
+  "version": "0.7.6",
+  "description": "Inspect code, edit files and run tests in one Bash call. On one cattrs task with GPT-6.3 Astra, median estimated cost was 21.8% lower than stock Pi (3 runs each).",
   "license": "MIT",
   "author": "kmasa",
   "homepage": "https://github.com/kmasa/bash-harness#readme",
@@ -41,7 +41,7 @@
     "pi-package"
   ],
   "pi": {
-    "image": "https://raw.githubusercontent.com/kmasa/bash-harness/main/docs/terra.png",
+    "image": "https://raw.githubusercontent.com/kmasa/bash-harness/main/docs/rapid3-astra.png",
     "extensions": [
       "./index.ts"
     ]

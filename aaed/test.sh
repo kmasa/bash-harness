@@ -28,6 +28,13 @@ EOF
   printf '@dataclass(frozen=True)\nclass Item:\n    price = "$5"\n' | diff -u - "$file"
 done
 
+seq 6 > "$file"
+printf '@@/^2$/,+1c\npair\n@@5,+0d\n' | "$@" "$file"
+printf '1\npair\n4\n6\n' | diff -u - "$file"
+for bad in '@@3,+2d' '@@+1d' '@@1,+d'; do
+  if printf '%s\n' "$bad" | "$@" "$file" 2>"$dir/error"; then exit 1; fi
+  printf '1\npair\n4\n6\n' | diff -u - "$file"
+done
 seq 4 > "$file"
 for bare in '3d' '2,$c' '4i' '$a'; do
   if printf '1,2c\ntext\n@@3i\nmore\n%s\n' "$bare" | "$@" "$file" 2>"$dir/error"; then exit 1; fi

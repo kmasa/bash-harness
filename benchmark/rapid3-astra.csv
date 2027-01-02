@@ -1,7 +1,10 @@
 harness,run,estimated_usd,tests_passed,tests_total,head_passed,cutoff,agent_seconds
-bash-harness,1,1.48309600,76,76,1,0,1200
-bash-harness,2,1.59307200,76,76,1,0,1200
-bash-harness,3,2.83743200,76,76,1,0,1200
-Stock Pi,1,6.23515200,76,76,1,0,1200
-Stock Pi,2,6.09869600,76,76,1,0,1200
-Stock Pi,3,4.94439200,76,76,1,0,1200
+bash-harness,1,0.42356080,76,76,1,0,1200
+bash-harness,2,0.60253160,76,76,1,0,1200
+bash-harness,3,0.50782040,76,76,1,0,1200
+Stock Pi,1,0.66862560,76,76,1,0,1200
+Stock Pi,2,0.60575440,76,76,1,0,1200
+Stock Pi,3,0.64900160,76,76,1,0,1200
+Codex CLI,1,1.06223960,76,76,0,0,1200
+Codex CLI,2,0.97899400,76,76,0,0,1200
+Codex CLI,3,1.04185600,76,76,0,0,1200

@@ -79,6 +79,7 @@ Filters require Bash and whichever commands you invoke.
 On an existing file, `@@1i` inserts before the first line. A failed patch does not create the file.
 Use `nl -ba FILE` to count blank lines too. Addresses start at 1, `$` means
 the last line, and ranges include both ends. Directives can appear in any order.
+A relative end `,+N` includes N more lines: `@@/pattern/,+1c` replaces the matching line and the next one.
 
 | Directive | Action |
 | --- | --- |

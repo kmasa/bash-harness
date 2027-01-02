@@ -40,9 +40,24 @@ _bh_sed_preview() {
 
 aaed() {
   local -a files=()
-  if [[ ${BH_AAED_PREVIEW:-1} == 0 || $# != 1 || ! -e "$1" ]]; then command aaed "$@"; return; fi
-  files+=("$1")
-  _bh_preview aaed "$@"
+  if [[ ${BH_AAED_PREVIEW:-1} == 0 || $# != 1 ]]; then command aaed "$@"; return; fi
+  if [[ -e "$1" ]]; then
+    files+=("$1")
+    _bh_preview aaed "$@" || return $?
+  else
+    command aaed "$@" || return $?
+  fi
+  if [[ $1 == *.py && -f $1 ]] && command -v python3 >/dev/null; then
+    python3 -I -S -W ignore -c '
+import sys
+path = sys.argv[1]
+try:
+    with open(path, "rb") as f:
+        compile(f.read(), path, "exec")
+except SyntaxError as e:
+    print(f"{path}:{e.lineno}:{e.offset}: {type(e).__name__}: {e.msg}")
+' "$1" >&2 || :
+  fi
 }
 
 # Callers supply the local array files. Keep the original stdin.

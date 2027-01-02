@@ -42,4 +42,5 @@ docker network inspect bh-lite-internal >/dev/null 2>&1 || docker network create
 export BH_RAPID_GATEWAY=$(docker network inspect bh-lite-internal -f '{{if .Internal}}{{(index .IPAM.Config 0).Gateway}}{{end}}')
 test -n "$BH_RAPID_GATEWAY" || { echo 'Expected an internal Docker network.' >&2; exit 1; }
 if [[ $mode == personal ]]; then exec node lab/personal.mjs "$n" "$j"; fi
+bash lab/proxy/envoy/setup.sh
 exec python3 lab/benchmark.py "$mode"

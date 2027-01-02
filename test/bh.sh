@@ -34,7 +34,7 @@ printf '日本語\n' > utf8
     [[ $out == "bh: rg not found (install ripgrep)" ]]
   done
 )
-summary=$(BH_READ_DIR="$bh/summary-test" bh summary sample)
+summary=$(BH_READ_DIR="$SCRATCH/summary-test" bh summary sample)
 [[ $summary != *'PATH: '* && $summary == *$'\n1 1\n2 2'* ]]
 [[ $(bh view sample 1-2 4+1 -1) == $'== sample (6lines, 1-2 4+1 -1) ==\n1 1\n2 2\n4 4\n6 6' ]]
 for cmd in skill status summary sym view clipout search gcheck check; do
@@ -45,9 +45,9 @@ bh check printf '%s' --help > summary 2>&1
 [[ $(cat summary) == success && $(cat check-*.log) == --help ]]
 [[ $(bh view sample:2-3 sample:-1) == $'== sample (6lines, 2-3) ==\n2 2\n3 3\n== sample (6lines, -1) ==\n6 6' ]]
 (
-  export bh="$SCRATCH/logs"
-  mkdir -p "$bh/00f" source
-  seq 10 > "$bh/00f/log"
+  export tmp="$SCRATCH/logs"
+  mkdir -p "$tmp/00f" source
+  seq 10 > "$tmp/00f/log"
   [[ $(bh log 00f) == "$(seq 6 10)" ]]
   [[ $(bh log 00f -k '2|9') == "2:2"$'\n'"$(seq 6 10)" ]]
   [[ $(bh log 00f 'absent') == "$(seq 6 10)" ]]
@@ -64,10 +64,20 @@ bh check printf '%s' --help > summary 2>&1
   [[ $map == 'Possibly relevant files:'* && $map != *'PATH:'* && $map != *'git status'* ]]
   [[ -z $(BH_INITIAL=1 BH_SUMMARY_WORDS=zznonexistentword bh summary) ]]
   [[ $map == *'4 matches for a.test.ts'* && $map == *source/abcdExtra.ts* && $map != *'1 long'* && $map != *source/abc.ts* ]]
+  mkdir initial && cd initial
+  git init -q -b main
+  touch pyproject.toml
+  git add pyproject.toml
+  git -c user.name=a -c user.email=a@example.org commit -qm init
+  git branch next
+  touch untracked
+  snapshot=$(BH_INITIAL=1 bh summary)
+  [[ $snapshot == '[Python env] Python 3.'* && $snapshot != *'## main'* ]]
+  [[ $snapshot == *pytest* && $snapshot == *ruff* && $snapshot != *'Possibly relevant files:'* ]]
 )
 (
-  export bh="$SCRATCH/views"
-  mkdir "$bh"
+  export tmp="$SCRATCH/views"
+  mkdir "$tmp"
   seq 1000 > thousand
   [[ $(bh view thousand) == *'1000 1000' ]]
   { echo 'def example():'; seq 1000; } > big.py
@@ -103,7 +113,7 @@ bh check printf '%s' --help > summary 2>&1
   printf '%06500d\n' 0 > left
   cp left right
   [[ $(bh view large:1 left) == *'1 0000'*'left (1lines)'*'1 0000'* ]]
-  [[ $(BH_READ_DIR="$bh/fresh" bh view left sample) == *'1 0000'*'6 6'* ]]
+  [[ $(BH_READ_DIR="$tmp/fresh" bh view left sample) == *'1 0000'*'6 6'* ]]
   out=$(bh view --store -k '^00' left right sample thousand:2)
   [[ $out == *'left (search)'*'*1 0000'*'right (search)'*'*1 0000'*'[no matches]'*'2 2'* ]]
   [[ $(bh status) == *'left (search)'*'right (search)'*'*1 0000'* ]]
@@ -166,14 +176,98 @@ out=$(bh summary langs/box.go langs/item.rs)
   [[ $(BH_SUMMARY_WORDS='partial_converters' bh summary ranked) == "$map" ]]
   [[ $(BH_SUMMARY_WORDS='converters' bh summary ranked) == *'KB converters.py(0) JsonConverter.py(0)'* ]]
 )
+(
+if python3 -I -S -c 'import sys; sys.exit(sys.version_info < (3, 8))' 2>/dev/null; then
+  cat >scope.py <<'PY'
+class Client:
+    @staticmethod
+    async def fetch():
+        value = 2
+        return value
+PY
+  export tmp="$SCRATCH/.tmp" BH_READ_DIR="$SCRATCH/reads"
+  mkdir -p "$tmp"
+  out=$(bh keyword "FETCH panel.tsx")
+  [[ $out == $'scope.py:2-5 Client.fetch\npanel.tsx\npath / symbol / section\tFETCH\tpanel.tsx\n'*$'scope.py:2-5 Client.fetch\t1\t0\n== scope.py ==\n3     async def fetch():' ]]
+  printf 'outside_token\ninside_token outside_token\n' > guide.md
+  printf 'outside_token = 1\nclass Outer:\n    def run(self):\n        return "inside_token inside_token"\n' > owner.py
+  out=$(bh keyword "inside_token outside_token")
+  [[ $out == *$'guide.md\t1\t2\nowner.py\t1\t1\nowner.py:3-4 Outer.run\t1\t0\n== owner.py ==\n1 outside_token = 1\n4         return "inside_token inside_token"'* ]]
+  [[ $out != *'owner.py:2-4 Outer'* && $out != *'3     def run'* ]]
+  [[ $(bh keyword "inside_token outside_token") == '[no new matches]' ]]
+  printf '# Parent\nmdtoken\n## Child\n```py\n# fake\nmdtoken\n```\n## Next mdtoken\n' > headings.md
+  out=$(bh keyword "mdtoken")
+  [[ $out == *$'headings.md:1-8 # Parent\t1'* && $out == *$'headings.md:3-7 ## Child\t1'* ]]
+  [[ $out == *$'headings.md:8-8 ## Next mdtoken\t1'* && $out != *'fake'* && $out == *'2 mdtoken'* ]]
+  [[ $(bh keyword mdtoken) == '[no new matches]' ]]
+  [[ $(bh keyword "zz_nonexistent[") == '[no new matches]' ]]
+  [[ $(bh keyword "fetch panel.tsx") == '[no new matches]' ]]
+  echo "$PWD/scope.py" > "$tmp/keyword-seen"
+  [[ $(bh keyword "scope.py fetch") == 'scope.py:2-5 Client.fetch'* ]]
+  [[ $(bh keyword "scope.py fetch") == '[no new matches]' ]]
+  if bh keyword ' ' 2>/dev/null; then exit 1; fi
+  {
+    echo 'class BudgetLong:'
+    for i in {1..58}; do echo "    value = $i"; done
+    printf '\n\n\ndef budget_short():\n    return 123\n'
+    printf '\n\n\nclass OtherWord:\n    pass\n'
+  } > budget.py
+  out=$(bh keyword "budget otherword")
+  [[ $out == 'budget.py:63-64 budget_short'*'budget.py:1-59 BudgetLong'* ]]
+  [[ $out == *'63 def budget_short():'*'68 class OtherWord:'* && $out != *'value = 1'* ]]
+  [[ $(bh keyword "budget otherword") == '[no new matches]' ]]
+  printf 'def searchtarget():\n    a = 1\n    b = 2\n    return 777\n' > lookup.py
+  out=$(bh view -k 'def searchtarget' lookup.py)
+  [[ $out == *'searchtarget (1-4)'*'*1 def searchtarget():'* && $out != *'return 777'* ]]
+  [[ $(bh keyword searchtarget) == *'1 def searchtarget():' ]]
+  printf 'needle.x%d\n' {1..60} > many.txt
+  echo 'needle: config' >> many.txt
+  out=$(bh keyword needle)
+  [[ $out == *'61 needle: config'* && $out != *'60 needle.x60'* ]]
+  [[ $(bh view lookup.py) == *'def searchtarget'*'return 777'* ]]
+  [[ $(bh view lookup.py) == *'unchanged, already read'* ]]
+  printf 'def searchtarget():\n    a = 1\n    b = 2\n    return 888\n' > lookup.py
+  [[ $(bh view lookup.py) == *'def searchtarget'*'return 888'* ]]
+  [[ $(bh view --full lookup.py) == *'def searchtarget'*'return 888'* ]]
+  [[ $(bh sym py -l '^fetch$' scope.py) == *$'\nClient.fetch (2-5)' ]]
+  [[ $(bh sym py -g 'return value' scope.py) == *'Client.fetch (2-5)'*'2:     @staticmethod'*'5:         return value' ]]
+  [[ $(bh sym py 'Client|fetch' scope.py | grep -c '^5:') == 1 ]]
+  [[ $(bh view -k value scope.py) == *$'Client.fetch (2-5)\n 3     async def fetch():\n*4         value = 2\n*5         return value' ]]
+  [[ $(bh view -k value scope.py:4) == *$'\n4         value = 2' ]]
+  [[ $(bh view -k missing scope.py) == *'[no matches]' ]]
+  if bh sym py '[' scope.py 2>/dev/null; then exit 1; fi
+  if bh sym py -d 1 fetch scope.py 2>/dev/null; then exit 1; fi
+  seq 1000 >>scope.py
+  [[ $(bh view scope.py) == *'1-5 class Client:'*'3-5 async def fetch():'* ]]
+  echo 'def broken(' >>scope.py
+  [[ $(bh view -k broken scope.py) == *'*1006 def broken('* ]]
+fi
+)
 out=$(bh sym '^(run|search|hidden|ignored|State)$')
 [[ $out == *'Panel (1-7) > query, search (2-2)'*'2:  const'*'3:  const run'*'5:  };'*'1:export type State'* ]]
 [[ $out != *hidden* && $out != *ignored* && $out != *'6:'* ]]
 [[ $(bh sym ts -g '検索中') == *'Panel (1-7) > run (3-5)'*'4:    return'* ]]
 [[ $(bh sym all -l hidden hidden.ts) == *'hidden (1-1)'* ]]
 [[ $(bh sym ts 'Panel|run' panel.tsx | grep -c '^4:') == 1 ]]
-if bh sym rb Panel 2>err; then exit 1; fi
-grep -q 'not implemented' err
+printf 'class Box\n  def self.getbox\n    "boxkey"\n  end\nend\n' > box.rb
+printf 'int proto(void);\nint getbox(int x)\n{\n  /* } */ if (x) { return 1; }\n  return boxkey;\n}\n' > box.c
+printf 'static int\nsplit_name(void)\n{\n  return 1;\n}\n' > split.h
+[[ $(bh sym c -l split_name split.h) == *'split_name (1-5)' ]]
+printf 'func (b Box) GetBox() int {\n  return boxkey\n}\n' > box.go
+printf 'pub fn getbox() -> i32 {\n  boxkey // }\n}\n' > box.rs
+[[ $(bh sym rb -l '^getbox$' box.rb) == *'Box.getbox (2-4)' ]]
+[[ $(bh sym rb -g boxkey box.rb) == *'3:    "boxkey"'* ]]
+[[ $(bh sym c -l proto box.c) == '' ]]
+[[ $(bh sym c -g boxkey box.c) == *'getbox (2-6)'*'6:}' ]]
+[[ $(bh sym go -l GetBox box.go) == *'GetBox (1-3)' ]]
+[[ $(bh sym rs -l getbox box.rs) == *'getbox (1-3)' ]]
+[[ $(bh view -k boxkey box.c) == *'getbox (2-6)'*'*5   return boxkey;'* ]]
+if bh sym rb -d 1 getbox box.rb 2>err; then exit 1; fi
+if bh sym c '[' box.c 2>err; then exit 1; fi
+out=$(bh keyword "getbox boxkey 検索中")
+[[ $out == *$'box.rb:2-4 Box.getbox\t1\t1\t0'* && $out == *$'box.c:2-6 getbox\t1\t1\t0'* ]]
+[[ $out == *$'box.go:1-3 GetBox\t1\t1\t0'* && $out == *$'box.rs:1-3 getbox\t1\t1\t0'* ]]
+[[ $out == *$'panel.tsx:3-5 Panel.run\t0\t0\t1'* ]]
 printf '%s\n' 'const answer = 42;' 'function helper() { return answer; }' \
   'function entry() { return helper(); }' 'function caller() { return entry(); }' > app.mjs
 [[ $(BH_SUMMARY_WORDS=app bh summary .) == *app.mjs* ]]

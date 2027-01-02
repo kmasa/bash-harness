@@ -1,6 +1,7 @@
 require 'json'
 require 'set'
 base = __dir__
+require File.join(base, 'sym.rb')
 here = ENV.fetch('RIA_PWD', Dir.pwd)
 
 cmd 'config', opt: '[<args...>]' do |args| # Show saved settings or set compact/cutoff/counts/review/afk/prefetch/boostthink on|off
@@ -36,17 +37,18 @@ cmd 'skill' do # Show the bash-harness usage guide
   puts <<~'GUIDE'
     Combine bash calls: search & read → write & verify & commit if all pass. Run independent tasks in parallel.
     Don't guess. Test. Let failures guide the next step.
+    For code exploration, call bh keyword "words..." first, even for known files. Combine with bh view when possible.
     1. Investigate known files in ONE command: prefer bh view -k REGEX FILE1 FILE2 over rg -n (*hits ±1 line). No preliminary listing. Without -k, over 1000 lines, 8000 chars/file or 12000 chars/batch: definitions; generated/DO NOT EDIT: header only. Explicit ranges and --full show text.
     2. Batch edits and relevant checks (lint, typecheck, test, diff).
 
     Reading: bh view FILE:1-30 FILE:4- FILE FILE:-40 (last 40), or FILE 10-20 35+5 -10. bh summary [DIR|FILE|NAME...] (directory or ambiguous name: file map; unique file: full below 10kB, otherwise definitions). Prefer bh search [all|rg|sym] PATTERN [PATH...] over rg | head.
-    bh sym [ts|js] [-g] [-l] [-d N] 'name|other' [PATH...] shows declarations; -g finds enclosing functions, -l lists only, -d follows local dependencies.
+    bh sym [ts|js|py|rb|c|go|rs] [-g] [-l] [-d N] 'name|other' [PATH...] shows declarations; -g finds enclosing functions, -l lists only, -d follows local dependencies (TS/JS).
     For tests/builds/benchmarks prefer bh check COMMAND... over COMMAND 2>&1 | tail or COMMAND | tee. It saves the full log, preserves exit status and prints success on exit 0. On failure it prints a log reference and the last 5 lines (39 characters each, padded and followed by |).
     Use bh gcheck for git status --short, diff --stat and diff --check. For other output pipe to bh clipout [LINES] [WIDTH] (negative lines = tail).
     Use only aaed for patches. See aaed --help.
 
     a=$(bh spawn npm test) starts a job. bh wait "$a" && echo passed waits for success. bh wait all waits for running jobs.
-    Updates appear on subsequent harness results. tail "$bh/002/log" reads live or saved output. bh history [substring] shows completed commands.
+    Updates appear on subsequent harness results. tail "$tmp/002/log" reads live or saved output. bh history [substring] shows completed commands.
   GUIDE
 end
 
@@ -147,6 +149,17 @@ ts_symbols = lambda do |files, mode, pattern, depth = 0|
   IO.popen(['node', File.join(base, 'sym.mjs'), mode, pattern, depth.to_s], 'w') { |io| io.write(JSON.generate(files)) }
   exit $?.exitstatus unless $?.success?
 end
+py_symbols = lambda do |files, mode, pattern = ''|
+  IO.popen(['python3', '-I', '-S', File.join(base, 'sym.py'), mode, pattern], 'r+') do |io|
+    io.write(JSON.generate(files))
+    io.close_write
+    io.read
+  end
+rescue Errno::ENOENT
+  abort 'bh sym py requires python3' unless %w[view index keyword].include?(mode)
+  ''
+end
+
 
 show_summary = lambda do |path, full, count|
   puts "== #{path} (#{count}lines#{', index' unless full}) =="
@@ -167,13 +180,22 @@ show_summary = lambda do |path, full, count|
         (?:[\w:<>?,\[\]]+[\s*&]+)+[~\w:]+(?:<[^()]+>)?\s*\(
     )}x
   end
+  ends = {}
+  if !full && path.end_with?('.py')
+    data = py_symbols.call({ path => nil }, 'index')
+    ends = JSON.parse(data) unless data.empty?
+  elsif !full && BhRanges::FILE.match?(path)
+    BhRanges.read(path).each { |first, last, _| ends[first.to_s] = last }
+  end
   File.foreach(path, encoding: 'UTF-8').with_index(1) do |line, n|
     line = line.scrub
-    puts "#{n} #{full ? line : line.strip}" if full || pattern.match?(line)
+    next unless full || pattern.match?(line)
+    finish = ends[n.to_s]
+    puts "#{finish && finish > n ? "#{n}-#{finish}" : n} #{full ? line : line.strip}"
   end
 end
 
-stored_views = lambda { File.join(ENV.fetch('bh'), 'views.json') }
+stored_views = lambda { File.join(ENV.fetch('tmp'), 'views.json') }
 header_kind = lambda do |first|
   comment = first&.match(%r{\A\s*(?://+|/\*+|#|<!--|--)\s*(.*)})&.[](1)
   next unless comment
@@ -206,20 +228,59 @@ batch_index = lambda do |views|
   indexed
 end
 
+ts_ranges = lambda do |paths, &block|
+  next if paths.empty?
+  IO.popen(['node', File.join(base, 'sym.mjs'), 'ranges', '.'], 'r+') do |io|
+    io.write(JSON.generate(paths))
+    io.close_write
+    io.each_line { |line| block.call(*JSON.parse(line)) }
+  end
+  exit $?.exitstatus unless $?.success?
+end
+
+search_views = lambda do |paths, keyword|
+  ts = {}
+  ts_ranges.call(paths.grep(ts_file)) { |path, items| ts[path] = items }
+  paths.each do |path|
+    rows = {}
+    matches = {}
+    rg_open.call(['--json', '-C1', '-m31', '-e', keyword, '--', path]) do |io|
+      io.each_line do |line|
+        event = JSON.parse(line)
+        next unless %w[match context].include?(event['type'])
+        data = event['data']
+        n = data['line_number']
+        rows[n] = data['lines']['text']&.chomp || '[binary]'
+        matches[n] = data['submatches'] if event['type'] == 'match'
+      end
+    end
+    exit $?.exitstatus if $?.exitstatus > 1
+    numbers = matches.keys.first(30)
+    items = if numbers.empty?
+      []
+    elsif path.end_with?('.py')
+      py_symbols.call({ path => numbers }, 'view').each_line.map { |line| JSON.parse(line) }
+    else
+      ranges = ts[path] || (BhRanges::FILE.match?(path) ? BhRanges.read(path) : [])
+      numbers.filter_map { |n| BhRanges.owner(ranges, n) }.uniq
+    end
+    puts "== #{path} (search) =="
+    puts '[no matches]' if rows.empty?
+    items.each { |first, last, name| puts "#{name} (#{first}-#{last})" }
+    prev = nil
+    rows.keys.sort.each do |n|
+      break if n == matches.keys[30]
+      puts '--' if prev && n > prev+1
+      puts "#{matches.key?(n) ? '*' : ' '}#{n} #{rows[n]}"
+      prev = n
+    end
+    puts '[More than 30 hits; narrow -k]' if matches.size > 30
+  end
+end
+
 show_view = lambda do |path, ranges, full = false, dedup = false, index = false, keyword = nil|
   if keyword && ranges.empty? && !full
-    puts "== #{path} (search) =="
-    rows = rg_open.call(['-n', '-C1', '--no-heading', '-m31', '-e', keyword, '--', path], &:readlines)
-    exit $?.exitstatus if $?.exitstatus > 1
-    puts '[no matches]' if rows.empty?
-    hits = 0
-    rows.each do |row|
-      if row.match?(/^\d+:/) && (hits += 1) > 30
-        puts '[More than 30 hits; narrow -k]'
-        break
-      end
-      puts row.sub(/^(\d+)([:-])/) { "#{$2 == ':' ? '*' : ' '}#{$1} " }
-    end
+    search_views.call([path], keyword)
     next
   end
   if ranges.empty? && !full
@@ -256,7 +317,7 @@ show_view = lambda do |path, ranges, full = false, dedup = false, index = false,
 end
 
 status = lambda do
-  if ENV['bh']
+  if ENV['tmp']
     if File.file?(stored_views.call)
       views = JSON.parse(File.read(stored_views.call))
       index = batch_index.call(views)
@@ -264,9 +325,9 @@ status = lambda do
         File.file?(path) ? show_view.call(path, ranges, false, false, index.include?(path), keyword) : puts("== #{path} (missing) ==")
       end
     end
-    note = File.join(ENV['bh'], 'note')
+    note = File.join(ENV['tmp'], 'note')
     puts File.read(note) if File.file?(note)
-    Dir.glob(File.join(ENV['bh'], '*', 'cmd')).each do |cmd|
+    Dir.glob(File.join(ENV['tmp'], '*', 'cmd')).each do |cmd|
       dir = File.dirname(cmd)
       next if File.basename(dir) == ENV['BH_COMMAND_ID'] || File.exist?(File.join(dir, 'exit'))
       puts "[#{File.basename(dir)}] running #{File.open(cmd, &:gets)}"
@@ -282,7 +343,7 @@ status = lambda do
     print git
     system('git', 'diff', '--stat') if $?.success?
   end
-  index = File.join(ENV['bh'], 'index.jsonl') if ENV['bh']
+  index = File.join(ENV['tmp'], 'index.jsonl') if ENV['tmp']
   if index && File.file?(index)
     File.readlines(index).last(5).each do |line|
       p = JSON.parse(line)
@@ -297,7 +358,7 @@ end
 
 cmd 'log', opt: '<ID> [-k|--keyword <REGEX>] [<patterns...>]' do |id, keyword, patterns| # Show matching lines and the last 5 lines of a saved command log
   abort 'usage: bh log ID [-k] [REGEX]' if patterns.size + (keyword ? 1 : 0) > 1
-  path = File.join(ENV.fetch('bh'), id, 'log')
+  path = File.join(ENV.fetch('tmp'), id, 'log')
   abort "bh log: no log for #{id}" unless File.file?(path)
   lines = File.readlines(path)
   tail = [lines.size - 5, 0].max
@@ -312,7 +373,7 @@ cmd 'log', opt: '<ID> [-k|--keyword <REGEX>] [<patterns...>]' do |id, keyword, p
 end
 
 cmd 'history', opt: '[<pattern...>]' do |pattern| # Last 40 completed commands matching a case-sensitive substring
-  rows = File.foreach(File.join(ENV.fetch('bh'), 'index.jsonl')).filter_map do |line|
+  rows = File.foreach(File.join(ENV.fetch('tmp'), 'index.jsonl')).filter_map do |line|
     p = JSON.parse(line)
     next unless p['source'].include?(pattern.join(' '))
     reason = p['timeout'] ? ' timeout' : p['limited'] ? ' output-limit' : ''
@@ -321,13 +382,194 @@ cmd 'history', opt: '[<pattern...>]' do |pattern| # Last 40 completed commands m
   puts(rows.empty? ? '(no matches)' : rows.last(40))
 end
 
-cmd 'sym', opt: '[*all|ts|rb|py|js|c] [-g] [-l] [-d|--depth <N:0..=0>] <PATTERN> [<PATHS...>]' do |all, g, l, d, pattern, paths| # TS/JS declarations (-g: text, -l: list, -d N: local dependency depth)
-  abort "bh sym: #{all} not implemented (available: ts, js)" unless %w[all ts js].include?(all)
+cmd 'sym', opt: '[*all|ts|rb|py|js|c|go|rs] [-g] [-l] [-d|--depth <N:0..=0>] <PATTERN> [<PATHS...>]' do |all, g, l, d, pattern, paths| # Declarations (-g: text, -l: list, -d N: TS/JS dependency depth)
   ext = { 'ts' => /\.(?:[cm]?ts|tsx)\z/i, 'js' => /\.(?:[cm]?js|jsx)\z/i }.fetch(all, ts_file)
   Dir.chdir(here) do
     paths = ['.'] if paths.empty?
     files = paths.flat_map { |p| File.file?(p) ? [p] : list_files.call(p) }
-    ts_symbols.call(files.grep(ext).uniq { |p| File.expand_path(p) }, "#{g ? 'grep' : 'sym'}#{l ? '-list' : ''}", pattern, d || 0)
+    mode = "#{g ? 'grep' : 'sym'}#{l ? '-list' : ''}"
+    if all == 'py'
+      abort 'bh sym py: -d is not supported' if d.to_i > 0
+      files = files.grep(/\.py\z/).uniq { |p| File.expand_path(p) }
+      print py_symbols.call(files.to_h { |p| [p, nil] }, mode, pattern)
+      exit $?.exitstatus unless $?.success?
+    elsif BhRanges::EXT.key?(all)
+      abort "bh sym #{all}: -d is not supported" if d.to_i > 0
+      regex = begin
+        Regexp.new(pattern)
+      rescue RegexpError => e
+        abort "bh sym: #{e.message}"
+      end
+      files.grep(BhRanges::EXT[all]).uniq { |p| File.expand_path(p) }.each do |path|
+        items = BhRanges.read(path)
+        lines = File.readlines(path, encoding: 'UTF-8', chomp: true).map(&:scrub)
+        if g
+          owners = lines.each_index.filter_map { |i| BhRanges.owner(items, i+1) if regex.match?(lines[i]) }.to_set
+          items = items.select { |item| owners.include?(item) }
+        else
+          items = items.select { |_, _, name| regex.match?(name.split('.').last) }
+        end
+        next if items.empty?
+        puts "== #{path} =="
+        printed = 0
+        items.each do |first, last, name|
+          puts "#{name} (#{first}-#{last})"
+          next if l
+          [first, printed + 1].max.upto(last) { |n| puts "#{n}:#{lines[n-1]}" }
+          printed = [printed, last].max
+        end
+      end
+    else
+      ts_symbols.call(files.grep(ext).uniq { |p| File.expand_path(p) }, mode, pattern, d || 0)
+    end
+  end
+end
+
+cmd 'keyword', opt: '<WORDS>' do |words| # Rank files, symbols and matching source lines
+  terms = words.split.uniq(&:downcase)
+  abort 'usage: bh keyword "words..."' if terms.empty?
+  Dir.chdir(here) do
+    pattern = Regexp.new(Regexp.union(terms).source, Regexp::IGNORECASE)
+    paths = list_files.call('.').select { |p| pattern.match?(File.basename(p)) }
+    # Count matching lines, not occurrences. Keep line numbers for Python ownership.
+    counts = {}
+    samples = {}
+    py_lines = {}
+    other_lines = {}
+    md_lines = {}
+    needles = terms.map { |word| /#{Regexp.escape(word)}/i }
+    rg_open.call(['-inH', '--null', '--no-heading', '-F', *terms.flat_map { |w| ['-e', w] }, '.']) do |io|
+      while (path = io.gets("\0"))
+        path = path.delete_suffix("\0").delete_prefix('./')
+        n, text = io.gets.scrub.split(':', 2)
+        row = counts[path] ||= Array.new(terms.size, 0)
+        columns = needles.each_index.select { |i| needles[i].match?(text) }
+        columns.each { |i| row[i] += 1 }
+        lines = samples[path] ||= []
+        lines << [n.to_i, text.chomp] if lines.size < 100 && text.size <= 241
+        (py_lines[path] ||= {})[n.to_i] = columns if path.end_with?('.py')
+        (other_lines[path] ||= {})[n.to_i] = columns if BhRanges::FILE.match?(path) || ts_file.match?(path)
+        (md_lines[path] ||= {})[n.to_i] = columns if path.match?(/\.md\z/i)
+      end
+    end
+    exit $?.exitstatus if $?.exitstatus > 1
+    names = terms.grep(/\A[[:alnum:]_]+\z/).join('|')
+    symbols = {}
+    hits = []
+    unless py_lines.empty?
+      result = py_symbols.call(py_lines.transform_values(&:keys), 'keyword', names.empty? ? '' : "(?i)#{names}")
+      result.each_line do |json|
+        path, first, last, name, named, lines = JSON.parse(json)
+        label = "#{path}:#{first}-#{last} #{name}"
+        hits << label if named
+        row = Array.new(terms.size, 0)
+        lines.each { |n| py_lines[path][n].each { |i| row[i] += 1 } }
+        symbols[label] = row unless lines.empty?
+      end
+    end
+    add_ranges = lambda do |path, items|
+      items.each do |first, last, name|
+        hits << "#{path}:#{first}-#{last} #{name}" if pattern.match?(name.split('.').last)
+      end
+      other_lines[path].each do |n, columns|
+        first, last, name = BhRanges.owner(items, n)
+        next unless name
+        row = symbols["#{path}:#{first}-#{last} #{name}"] ||= Array.new(terms.size, 0)
+        columns.each { |i| row[i] += 1 }
+      end
+    end
+    other_lines.keys.grep(BhRanges::FILE).each { |path| add_ranges.call(path, BhRanges.read(path)) }
+    ts_paths = other_lines.keys.grep(ts_file)
+    ts_ranges.call(ts_paths, &add_ranges)
+    sections = {}
+    md_lines.each do |path, matches|
+      stack = []
+      fence = nil
+      finish = lambda do |last|
+        level, first, title, row = stack.pop
+        sections["#{path}:#{first}-#{last} #{title}"] = row if row.any?(&:positive?)
+      end
+      last = 0
+      File.foreach(path, encoding: 'UTF-8').with_index(1) do |line, n|
+        last = n
+        line = line.scrub
+        if fence
+          fence = nil if fence.match?(line)
+        elsif (open = line.match(/^ {0,3}(`{3,}|~{3,})/))
+          fence = /^ {0,3}#{open[1][0]}{#{open[1].size},}\s*$/
+        elsif (heading = line.match(/^ {0,3}([#]{1,6})(?:[ \t]+|$)/))
+          level = heading[1].size
+          finish.call(n - 1) while stack.any? && stack.last.first >= level
+          stack << [level, n, line.strip.tr("\t", ' '), Array.new(terms.size, 0)]
+        end
+        matches[n]&.each { |i| stack.last.last[i] += 1 } unless stack.empty?
+      end
+      finish.call(last) until stack.empty?
+    end
+    hits.sort_by! { |line| m = line.match(/:(\d+)-(\d+) /); [m[2].to_i - m[1].to_i, line] }
+    paths -= hits.map { |line| line.split(/:\d+-\d+ /, 2).first }
+    frequency = terms.each_index.map { |i| counts.count { |_, row| row[i].positive? } }
+    matrix = [[counts, 12], [symbols, 12], [sections, 6]].flat_map do |rows, limit|
+      rows.sort_by do |label, row|
+        matched = row.each_index.select { |i| row[i].positive? }
+        [-matched.size, matched.sum { |i| frequency[i] }, -row.sum, label]
+      end.first(limit)
+    end
+    header = ['path / symbol / section', *terms].join("\t")
+    table = matrix.map { |label, row| [label, *row].join("\t") }
+    if ENV['tmp'] && ENV['BH_READ_DIR']
+      seen = File.join(ENV['tmp'], 'keyword-seen')
+      shown = File.exist?(seen) ? File.readlines(seen, chomp: true).to_set : Set.new
+      hits.reject! { |line| shown.include?(File.expand_path(line)) }
+      paths.reject! { |path| shown.include?(File.expand_path(path)) }
+      prefix = "rg:#{terms.map(&:downcase).join(' ')}:"
+      table.reject! { |row| shown.include?(prefix + File.expand_path(row)) }
+      File.open(seen, 'a') do |io|
+        (hits.first(30) + paths.first(15)).each { |line| io.puts File.expand_path(line) }
+        table.each { |row| io.puts prefix + File.expand_path(row) }
+      end
+    end
+    puts '[no new matches]' if hits.empty? && paths.empty? && table.empty?
+    puts hits.first(30), paths.first(15)
+    puts header, table unless table.empty?
+    puts '[More than 30 hits; narrow keywords]' if hits.size > 30
+    next if table.empty?
+    # Prefer source and exact identifiers. Interleave different uses within each file.
+    exact = /(?<![[:alnum:]_])(?:#{pattern})(?![[:alnum:]_])/
+    candidates = []
+    samples.each do |path, lines|
+      secondary = path.match?(%r{(?:^|/)(?:tests?|specs?|docs?|examples?|fixtures?|dist|generated|__tests__)/|\.(?:test|spec)\.|\.(?:snap|md|lock)$}i)
+      diversity = counts[path].count(&:positive?)
+      repeats = Hash.new(0)
+      lines.each do |n, text|
+        match = exact.match(text)
+        kind = if text.match?(/^\s*(?:import|from|require)\b/)
+                 :import
+               elsif match && match.post_match.match?(/\A\s*\??\s*[:=]/)
+                 :property
+               elsif match && match.post_match.start_with?('.', '?.', '(')
+                 :use
+               else
+                 :other
+               end
+        repeat = repeats[kind]
+        repeats[kind] += 1
+        rank = [secondary ? 1 : 0, match ? 0 : 1, -diversity, repeat, kind == :property ? 0 : 1, path, n]
+        candidates << [rank, path, n, text]
+      end
+    end
+    selected = {}
+    chars = 4000
+    candidates.sort_by(&:first).first(48).each do |_, path, n, text|
+      size = text.size + n.to_s.size + 2 + (selected.key?(path) ? 0 : path.size + 7)
+      next if size > chars
+      chars -= size
+      (selected[path] ||= []) << [n, text]
+    end
+    selected.each do |path, lines|
+      puts "== #{path} =="
+      lines.sort.each { |n, text| puts "#{n} #{text}" }
+    end
   end
 end
 
@@ -342,6 +584,12 @@ cmd 'summary', opt: '[<paths...>]' do |paths| # List files, show files under 10 
     end
     if ENV['BH_INITIAL']
       files = list_files.call('.')
+      if File.file?('pyproject.toml') || File.file?('setup.py') || File.file?('requirements.txt')
+        tools = %w[pytest ruff mypy black uv]
+        found = tools.select { |tool| ENV.fetch('PATH', '').split(':').any? { |d| File.executable?(File.join(d, tool)) } }
+        version = IO.popen(['python3', '-I', '-S', '-V'], err: [:child, :out], &:read).strip rescue 'python3 unavailable'
+        puts "[Python env] #{version} | PATH: #{found.join(' ')} | missing: #{(tools-found).join(' ')}"
+      end
       direct = paths.flat_map { |name| resolve_files.call(name, files) }
       overview.call(files.grep(sources), ENV.fetch('BH_SUMMARY_WORDS', '').split, direct)
       next
@@ -396,6 +644,10 @@ cmd 'view', opt: '[--store] [--full] [-k|--keyword <REGEX>] <locations:file:any:
       [matches.first, ranges]
     end
     index = full || keyword ? [] : batch_index.call(views)
+    if keyword && !full && !store
+      searches, views = views.partition { |_, ranges| ranges.empty? }
+      search_views.call(searches.map(&:first), keyword)
+    end
     views.each do |path, ranges|
       show_view.call(path, ranges, full, !store, index.include?(path), keyword)
       saved << [File.expand_path(path), full && ranges.empty? ? ['1-'] : ranges, keyword].compact if store
@@ -489,13 +741,13 @@ end
 cmd 'check', opt: '<COMMAND> [<ARGV...>]' do |command, argv| # Save full output; show log reference and last 5 lines only on failure
   require 'tempfile'
   id = ENV.delete('BH_CHECK_ID')
-  log = id ? File.open(File.join(ENV.fetch('bh'), id, 'log'), 'w+', 0600) : Tempfile.create(['check-', '.log'], ENV['SCRATCH'])
+  log = id ? File.open(File.join(ENV.fetch('tmp'), id, 'log'), 'w+', 0600) : Tempfile.create(['check-', '.log'], ENV['SCRATCH'])
   system([command, command], *argv, chdir: here, out: log, err: [:child, :out])
   status = $?
   if status.success?
     puts 'success'
   else
-    puts(id ? %Q(cat "$bh/#{id}/log") : "log: #{log.path}")
+    puts(id ? %Q(cat "$tmp/#{id}/log") : "log: #{log.path}")
     log.rewind
     clip.call(log, -5, 40, true)
   end

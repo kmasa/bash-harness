@@ -35,7 +35,7 @@ export function toolBudget(messages: AgentMessage[], limit: number,
         e.message.timestamp === m.timestamp &&
         e.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n') === body);
       if (!entry) continue;
-      const link = `… ${lines.length - 8} lines omitted. cat "$bh/chat/${entry.id}"`;
+      const link = `… ${lines.length - 8} lines omitted. cat "$tmp/chat/${entry.id}"`;
       const text = [...lines.slice(0, 3), link, ...lines.slice(-5)].join('\n');
       const preview = { ...m, content: [{ type: 'text' as const, text }] };
       assistant += estimate(preview) - estimate({ ...m, content });
@@ -118,7 +118,7 @@ export function toolBudget(messages: AgentMessage[], limit: number,
   }
   if (hasOutputs) kept.push({
     role: 'custom', customType: 'tool-refs', display: false, timestamp: messages[cutoff - 1].timestamp,
-    content: 'Earlier Bash output: bh history or cat "$bh/ID/log".',
+    content: 'Earlier Bash output: bh history or cat "$tmp/ID/log".',
   });
   const boundaryIndex = kept.length;
   kept.push(...messages.slice(cutoff));

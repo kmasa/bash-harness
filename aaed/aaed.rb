@@ -12,8 +12,10 @@ class Editor
   end
 
   ADDRESS = %r{\d+|\$|/(?:\\.|[^/\\])+/}
+  RANGE_END = /#{ADDRESS}|\+\d+/
 
   def address(value, after: nil)
+    return after + value.to_i if after && value.start_with?('+')
     return @offsets.size - 1 if value == '$'
     return value.to_i unless value.start_with?('/')
     pattern = Regexp.new(value[1...-1])
@@ -45,7 +47,7 @@ class Editor
   def apply(input)
     missing_prefix = false
     input.each_line.with_index(1) do |line, n|
-      if (n == 1 || missing_prefix) && /\A#{ADDRESS}(?:,#{ADDRESS})?[iacd]\z/.match?(line.chomp)
+      if (n == 1 || missing_prefix) && /\A#{ADDRESS}(?:,#{RANGE_END})?[iacd]\z/.match?(line.chomp)
         raise "stdin:#{n}: missing @@; use @@#{line.chomp}" if missing_prefix
         missing_prefix = true
         line = "@@#{line}"
@@ -53,7 +55,7 @@ class Editor
       end
       if line.start_with?('@@')
         break if line.chomp == '@@' && input.eof?
-        match = /\A@@(?:(#{ADDRESS})(?:,(#{ADDRESS}))?)?([iacd]|\|.*|[mtx](#{ADDRESS})(?:,(#{ADDRESS}))?)\z/.match(line.chomp)
+        match = /\A@@(?:(#{ADDRESS})(?:,(#{RANGE_END}))?)?([iacd]|\|.*|[mtx](#{ADDRESS})(?:,(#{RANGE_END}))?)\z/.match(line.chomp)
         unless match
           raise "invalid directive at stdin:#{n}: #{line.chomp}\nFor literal text starting with @@, write \\#{line.chomp}"
         end
@@ -181,6 +183,7 @@ if ARGV == ['--help']
     N and M are 1-based. Ranges include both ends. $ is the last line.
     /REGEX/ selects a unique original line. Escape / as \/. Example: @@/groupOrder: null,/a
     A regex range end selects the first match after the start: @@/^class User/,/^end$/c
+    A relative end includes N more lines: @@/^class User/,+2c replaces three lines.
       @@Ni          insert before N     @@Na          append after N
       @@Nc, @@N,Mc  replace lines       @@Nd, @@N,Md  delete lines
       @@N,MmK       move after K        @@N,MtK       copy after K (0 = top)

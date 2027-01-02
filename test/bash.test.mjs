@@ -42,21 +42,21 @@ test('background job: live output, separate shell, wait and exit status', async 
     const pieces = await run(lines, process.cwd(), saved, undefined, 5, undefined, jobs);
     return pieces.filter(p => typeof p !== 'string');
   };
-  const [first, launch] = await bash('echo normal', `bh spawn bash -c 'echo live; while [ ! -e "$bh/go" ]; do sleep .05; done; echo done >&2; exit 7'`);
+  const [first, launch] = await bash('echo normal', `bh spawn bash -c 'echo live; while [ ! -e "$tmp/go" ]; do sleep .05; done; echo done >&2; exit 7'`);
   assert.equal(first.lines, 1);
   assert.equal(await readFile(launch.log, 'utf8'), '003\n');
   const [job] = jobs.values();
   const bg = job.command;
   process.kill(job.pid, 0);
   assert.match(jobSummary(jobs), /^\[003\] \d+sec$/);
-  const [check] = await bash('until test -s "$bh/003/log"; do sleep .01; done; cat "$bh/001/log" "$bh/003/log" && touch "$bh/go"');
+  const [check] = await bash('until test -s "$tmp/003/log"; do sleep .01; done; cat "$tmp/001/log" "$tmp/003/log" && touch "$tmp/go"');
   assert.equal(await readFile(check.log, 'utf8'), 'normal\nlive\n');
   const [finished] = await job.done;
   assert.equal(finished.exit, 7);
   assert.equal(await readFile(bg.log, 'utf8'), 'live\ndone\n');
   assert.equal(finished.lines, 2);
   assert.equal((await lstat(bg.log)).isFile(), true);
-  assert.match(jobSummary(jobs), /^\[003\] \$\?=7 \d+sec$/);
+  assert.match(jobSummary(jobs), /^\[003\] \$\?=7 \d+sec\nlive\ndone$/);
   assert.equal(jobSummary(jobs), '');
   const index = await readFile(`${saved.dir}/bh/index.jsonl`, 'utf8');
   assert.deepEqual(index.trim().split('\n').map(line => JSON.parse(line).id).sort(), ['001', '002', '003', '004']);
@@ -77,7 +77,7 @@ test('one shell preserves state, status and per-statement stdout/stderr', async 
   const saved = await Blocks.create();
   t.after(() => saved.close());
   const pieces = await run(['cd scratch', 'export X=ok', 'echo err >&2', 'false',
-    'echo "$?:$X:${PWD##*/}"', 'cat "$bh/003/log"'], saved.dir, saved);
+    'echo "$?:$X:${PWD##*/}"', 'cat "$tmp/003/log"'], saved.dir, saved);
   assert.equal(pieces[3].exit, 1);
   assert.equal(await readFile(pieces[4].log, 'utf8'), '1:ok:scratch\n');
   assert.equal(await readFile(pieces[5].log, 'utf8'), 'err\n');
@@ -118,7 +118,7 @@ test('wait timeout reports live jobs, skips && and allows a retry', async t => {
   const message = await readFile(pieces[1].log, 'utf8');
   assert.match(message, /timed out after 1s/);
   assert.match(message, /\[002\] Elapsed: \d+s, last output: \d+s ago, 1 line/);
-  assert.match(message, /Check for hangs.*\n  tail "\$bh\/002\/log".*\n.*\n  bh wait -t 120 002/);
+  assert.match(message, /Check for hangs.*\n  tail "\$tmp\/002\/log".*\n.*\n  bh wait -t 120 002/);
   await assert.rejects(lstat(`${saved.dir}/unexpected`), { code: 'ENOENT' });
 });
 
@@ -141,7 +141,7 @@ test('spawn returns IDs, wait suspends timeout, propagates failure and resumes n
     `a=$(bh spawn bash -c 'sleep .6; echo "$1"; exit 7' _ 'a b; $HOME')`,
     `b=$(bh spawn bash -c 'sleep .7; touch finished')`,
     'bh wait "$a" "$b" && touch unexpected',
-    'test -f finished && cat "$bh/$a/log" "$bh/$a/exit"',
+    'test -f finished && cat "$tmp/$a/log" "$tmp/$a/exit"',
     'bh wait "$b" && echo ok',
     'bh wait all',
     'bh wait ZZZ',
@@ -173,7 +173,7 @@ test('timeout backgrounds only the current statement and reports status without 
   assert.match(next.log, /[\\/]003$/);
   const [finished] = await job.done;
   assert.equal(finished.exit, 1);
-  assert.match(jobSummary(jobs), /^\[\w+\] \$\?=1 \d+sec$/);
+  assert.match(jobSummary(jobs), /^\[\w+\] \$\?=1 \d+sec\none\ntwo$/);
   assert.equal(await readFile(bg.log, 'utf8'), 'one\ntwo\n');
   assert.equal(jobSummary(jobs), '');
   await assert.rejects(lstat(`${saved.dir}/unexpected`), { code: 'ENOENT' });
@@ -196,11 +196,11 @@ test('spawn errors reject the block without crashing Node', async t => {
   await assert.rejects(run(['echo ok'], `${saved.dir}/missing`, saved), { code: 'ENOENT' });
 });
 
-test('tmp aliases bh across blocks, separate from SCRATCH', async t => {
+test('tmp persists across blocks without a bh alias, separate from SCRATCH', async t => {
   const saved = await Blocks.create();
   t.after(() => saved.close());
-  await run(['echo hello > "$tmp/sample"', 'echo saved'], process.cwd(), saved);
-  const [piece] = await run(['test "$tmp" = "$bh" && test ! -e "$SCRATCH/sample" && cat "$bh/sample" "$tmp/002/log"'], process.cwd(), saved);
+  await run(['echo hello > "$tmp/sample"', 'tmp=$(mktemp -d "$SCRATCH/XXX")', 'echo saved'], process.cwd(), saved);
+  const [piece] = await run(['test "$tmp" != "${bh-}" && test ! -e "$SCRATCH/sample" && cat "$tmp/sample" "$tmp/003/log"'], process.cwd(), saved);
   assert.equal(await readFile(piece.log, 'utf8'), 'hello\nsaved\n');
 });
 
@@ -309,6 +309,19 @@ test('aaed is silent on creation but previews subsequent edits and reports error
   assert.match(await log(4), /\+22 data/);
   assert.notEqual(pieces[5].exit, 0);
   assert.match(await log(5), /no edits written/);
+});
+
+test('aaed reports Python syntax errors after the preview without running the file or failing the edit', async t => {
+  const saved = await Blocks.create();
+  t.after(() => saved.close());
+  const pieces = await run(['cd "$SCRATCH"',
+    "aaed f.py <<'END'\n@@1i\nraise RuntimeError()\nEND",
+    "aaed f.py <<'END'\n@@1c\nx =\nEND",
+    "aaed f.py <<'END'\n@@1c\nx = 1\nEND"], process.cwd(), saved);
+  assert.equal(await readFile(pieces[1].log, 'utf8'), '');
+  assert.equal(pieces[2].exit, 0);
+  assert.match(await readFile(pieces[2].log, 'utf8'), /x =\nf\.py:1:\d+: SyntaxError: invalid syntax\n$/);
+  assert.equal(await readFile(pieces[3].log, 'utf8'), '*1 x = 1\n');
 });
 
 test('aaed moves, copies and swaps original lines in one patch', async t => {

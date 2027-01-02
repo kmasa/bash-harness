@@ -40,7 +40,7 @@ export type Job = {
 };
 export type Jobs = Map<string, Job> & { onFinish?: (id: string, result: NonNullable<Job['result']>) => void };
 
-export async function run(lines: string[], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 3, progress?: (pieces: Piece[]) => void, jobs?: Jobs, agentBin?: string, initialWords?: string, background = false, afk = false): Promise<Piece[]> {
+export async function run(lines: string[], cwd: string, saved: Blocks, signal?: AbortSignal, seconds = 3, progress?: (pieces: Piece[]) => void, jobs?: Jobs, agentBin?: string, initialWords?: string, background = false): Promise<Piece[]> {
   const dir = await mkdtemp(join(tmpdir(), 'bash-harness-'));
   const script = join(dir, 'block');
   const marker = randomUUID();
@@ -92,9 +92,10 @@ export async function run(lines: string[], cwd: string, saved: Blocks, signal?: 
     const limit = 1024 * 1024;
     // Windows may defer file change events until close. Bound the writer itself.
     const redirect = (id: string) => windows
-      ? `> >(exec /usr/bin/stdbuf -o0 /usr/bin/head -c ${limit + 1} >"$bh/../output/${id}") 2>&1; _bh_sink=$!`
-      : `>"$bh/../output/${id}" 2>&1`;
-    let instrumented = `exec 8>&1 9<&0 </dev/null ${redirect(ids[0])}
+      ? `> >(exec /usr/bin/stdbuf -o0 /usr/bin/head -c ${limit + 1} >"$_bh_output/${id}") 2>&1; _bh_sink=$!`
+      : `>"$_bh_output/${id}" 2>&1`;
+    let instrumented = `_bh_output="$tmp/../output"
+exec 8>&1 9<&0 </dev/null ${redirect(ids[0])}
 ${previewFunctions}
 ${mark}() {
   ${windows ? 'if [[ "$2" != 0 ]]; then exec >/dev/null 2>&1; wait "$_bh_sink"; fi' : ''}
@@ -133,9 +134,8 @@ ${mark}() {
       `SCRATCH=${shellPath(join(saved.dir, 'scratch'))}`,
       `tmp=${shellPath(join(saved.dir, 'bh'))}`,
       `BH_READ_DIR=${shellPath(join(saved.dir, initialWords === undefined ? 'reads' : 'initial-reads'))}`,
-      `BH_WAIT_SECONDS=${afk ? 300 : 20}`,
+      "BH_WAIT_SECONDS=300",
       ...(initialWords === undefined ? [] : ['BH_INITIAL=1', `BH_SUMMARY_WORDS=${initialWords}`]),
-      `bh=${shellPath(join(saved.dir, 'bh'))}`,
     ], ['bash', '--noprofile', '--norc', shellPath(script)]);
     signal?.throwIfAborted();
     const records: Boundary[] = [];
@@ -242,7 +242,7 @@ ${mark}() {
         const command = message.slice(6, split);
         const path = message.slice(split + 1);
         const cwd = windows ? path.replace(/^\/([a-z])\//i, '$1:/') : path;
-        const [piece] = await run([command], cwd, saved, undefined, seconds, undefined, jobs, agentBin, undefined, true, afk);
+        const [piece] = await run([command], cwd, saved, undefined, seconds, undefined, jobs, agentBin, undefined, true);
         return typeof piece === 'string' || !piece ? 'error: spawn failed' : basename(piece.log);
       }
       const current = records.at(-1)?.log;
@@ -279,7 +279,7 @@ ${mark}() {
           const last = data ? `${age(statSync(log).mtimeMs)}s ago` : 'none';
           const lines = data ? data.split('\n').length - Number(data.endsWith('\n')) : 0;
           details.push(`[${id}] Elapsed: ${age(job.start)}s, last output: ${last}, ${lines} line${lines === 1 ? '' : 's'}`);
-          logs.push(`"$bh/${id}/log"`);
+          logs.push(`"$tmp/${id}/log"`);
         }
         details.push('Check for hangs, bugs or unexpected behavior before waiting longer:',
           `  tail ${logs.join(' ')}`, 'If running as expected:',

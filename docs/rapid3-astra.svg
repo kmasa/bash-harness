@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 468" width="960" height="468" role="img" aria-labelledby="title">
-<title id="title">GPT-6.3 Astra · cattrs — Median cost difference (BH − stock Pi): −$4.51 · 76/76</title>
+<title id="title">GPT-6.3 Astra · cattrs — Median cost vs. stock Pi: −21.8% · 76/76</title>
 <defs>
   <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#102539"/><stop offset="1" stop-color="#09121f"/></linearGradient>
   <pattern id="saved" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M-1 1l2 -2M0 10L10 0M9 11l2 -2" stroke="#286258" stroke-width="2"/></pattern>
@@ -11,19 +11,22 @@
 <text x="920" y="48" text-anchor="end" fill="#a8bdd4" font-size="22">Rapid3  /  cattrs</text>
 <path d="M40 71H920M40 224H920M480 97V199" stroke="#344960"/>
 <g font-weight="bold" text-anchor="middle">
-<text x="260" y="156" font-size="84" fill="#62efd0">−$4.51</text>
+<text x="260" y="156" font-size="84" fill="#62efd0">−21.8%</text>
 <text x="717" y="156" font-size="72">76<tspan fill="#7792aa"> / </tspan>76</text>
 </g>
 <g font-size="21" text-anchor="middle" fill="#c9d8e8">
-<text x="260" y="196">Median cost difference (BH − stock Pi)</text><text x="712" y="196">Tests passed in every run</text>
+<text x="260" y="196">Median cost vs. stock Pi</text><text x="712" y="196">Tests passed in every run</text>
 </g>
-<rect x="238" y="267" width="558" height="27" rx="5" fill="url(#saved)"/>
-<text x="40" y="289" font-weight="bold" font-size="25">bash-harness</text>
-<rect x="238" y="267" width="145.76" height="27" rx="5" fill="#62efd0"/>
-<text x="920" y="290" font-weight="bold" font-size="29" text-anchor="end" fill="#62efd0">$1.59</text>
-<text x="40" y="359" font-weight="bold" font-size="25">Stock Pi</text>
-<rect x="238" y="337" width="558.00" height="27" rx="5" fill="#819ab7"/>
-<text x="920" y="360" font-weight="bold" font-size="29" text-anchor="end" fill="#f3f8ff">$6.10</text>
+<rect x="238" y="250" width="347.594" height="27" rx="5" fill="url(#saved)"/>
+<text x="40" y="272" font-weight="bold" font-size="25">bash-harness</text>
+<rect x="238" y="250" width="271.98" height="27" rx="5" fill="#62efd0"/>
+<text x="920" y="273" font-weight="bold" font-size="29" text-anchor="end" fill="#62efd0">$0.51</text>
+<text x="40" y="326" font-weight="bold" font-size="25">Stock Pi</text>
+<rect x="238" y="304" width="347.59" height="27" rx="5" fill="#819ab7"/>
+<text x="920" y="327" font-weight="bold" font-size="29" text-anchor="end" fill="#f3f8ff">$0.65</text>
+<text x="40" y="380" font-weight="bold" font-size="25">Codex CLI</text>
+<rect x="238" y="358" width="558.00" height="27" rx="5" fill="#819ab7"/>
+<text x="920" y="381" font-weight="bold" font-size="29" text-anchor="end" fill="#f3f8ff">$1.04</text>
 <text x="40" y="437" fill="#a8bdd4" font-size="20">One DeepSWE Lite task  ·  3 runs per harness  ·  1200s limit</text>
-<text x="920" y="437" text-anchor="end" font-size="20" fill="#a8bdd4">BH 0.7.5</text>
+<text x="920" y="437" text-anchor="end" font-size="20" fill="#a8bdd4">BH 0.7.6</text>
 </g></svg>

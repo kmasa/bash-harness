@@ -1,10 +1,12 @@
 // Inside the task container. Run Pi's agent and tools here, not on the host.
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai/compat';
 import { createAgentSession, ModelRuntime, SessionManager } from '@earendil-works/pi-coding-agent';
 
 const { model, thinking, url, token } = JSON.parse(process.env.BH_PERSONAL);
 delete process.env.BH_PERSONAL;
+const sessionId = randomUUID();
 const runtime = await ModelRuntime.create({ refreshOnCreate: false });
 runtime.hasConfiguredAuth = provider => provider === model.provider;
 runtime.streamSimple = (_, context, options) => {
@@ -14,7 +16,7 @@ runtime.streamSimple = (_, context, options) => {
     const extra = await options.onPayload?.({});
     const response = await fetch(url, {
       method: 'POST', signal: options.signal, headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ context, sessionId: options.sessionId, instructions: extra?.instructions }),
+      body: JSON.stringify({ context, sessionId, instructions: extra?.instructions }),
     });
     if (!response.ok) throw Error(`Host Pi HTTP ${response.status}`);
     const message = await response.json();

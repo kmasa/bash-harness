@@ -48,6 +48,17 @@ def network_error(exc):
     return Interrupted(type(exc).__name__)
 
 
+def check_pi_timeout(deep):
+    with (deep/'events').open() as events:
+        for line in events:
+            event = json.loads(line)
+            if event.get('type') != 'message_end':
+                continue
+            msg = event['message']
+            if msg.get('stopReason') == 'error' and msg.get('errorMessage', '').startswith('Request timed out.'):
+                raise Interrupted('Pi request timeout')
+
+
 def streak(stop, failed):
     with (stop.parent/'network-streak').open('a+') as f:
         fcntl.flock(f, fcntl.LOCK_EX)
@@ -71,8 +82,6 @@ def run(pilot, root, stop, budget):
         try:
             pilot()
         except Interrupted as exc:
-            if not budget:
-                raise
             deep = root/'deep'
             wait = max(5 * 2**attempt, exc.after)
             held = attempt == 3 or wait > 300
@@ -98,6 +107,5 @@ def run(pilot, root, stop, budget):
                 print(root, 'Request blocked. Retrying cell once.', flush=True)
                 status.parent.rename(saved)
                 continue
-            if budget:
-                streak(stop, False)
+            streak(stop, False)
             return

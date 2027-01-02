@@ -37,17 +37,19 @@ def result(cell, name, run):
         usage = [json.loads(line) for line in (deep/'usage').read_text().splitlines()]
         usd = sum(u['cost']['total'] for u in usage)
         return dict(harness=names[name], run=run, tests=passed, seconds=float((deep/'seconds').read_text()),
+                    cached=sum(u['cacheRead'] for u in usage),
                     turns=len(usage), tokens=sum(u['totalTokens'] for u in usage), usd=usd or None)
-    cost = 0
+    cost = cached = 0
     for line in (deep/'usage').read_text().splitlines():
         u = json.loads(line)
         d = u['input_tokens_details']
+        cached += d['cached_tokens']
         cost += estimate_usd('gpt-6.3-astra', u['input_tokens'], d['cached_tokens'],
                              d['cache_write_tokens'], u['output_tokens'])
     if not cost:
         sys.exit(f'No usage: {cell}')
     cutoff = deep/'agent-status'
-    return dict(harness=names[name], run=run, estimated_usd=f'{cost:.6f}',
+    return dict(harness=names[name], run=run, estimated_usd=f'{cost:.6f}', cached=cached,
                 tests_passed=reward['f2p_passed'] + reward['p2p_passed'], tests_total=76,
                 head_passed=int(status == 'passed'), agent_seconds=json.loads((cell/'meta.json').read_text())['agent_seconds'],
                 cutoff=int(cutoff.exists() and cutoff.read_text().strip() == 'timeout'))
@@ -181,7 +183,8 @@ def comparison(rows, label):
     print('  ' + 'Metric'.ljust(17) + ''.join(f'{h:>15}' for h in columns.values()))
     print('  ' + '─' * (17 + 15 * len(groups)))
     for key, title, fmt in [('tests', 'Tests passed', ','), ('seconds', 'Seconds', ',.1f'),
-                            ('turns', 'Turns', ','), ('tokens', 'Tokens', ','), ('usd', 'Est. cost', '.4f')]:
+                            ('turns', 'Turns', ','), ('tokens', 'Tokens', ','),
+                            ('cached', 'Cached input', ','), ('usd', 'Est. cost', '.4f')]:
         values = [None if any(r[key] is None for r in g) else median(r[key] for r in g) for g in groups]
         prefix = '$' if key == 'usd' else ''
         suffix = '/76' if key == 'tests' else ''
@@ -203,7 +206,7 @@ def sample(count, jobs):
                      round(calls*fraction), round(tokens*fraction), usd*fraction)
             if sys.stdout.isatty():
                 time.sleep(.5)
-        row = dict(harness=names[name], run=run, tests=76, seconds=seconds, turns=calls, tokens=tokens, usd=usd)
+        row = dict(harness=names[name], run=run, tests=76, seconds=seconds, turns=calls, tokens=tokens, cached=None, usd=usd)
         finish(name, run, row)
         return row
 
@@ -225,7 +228,7 @@ def main(mode):
             trial(args, name, None, task)
         print('Both requests validated locally. No model calls or grading.')
         return
-    batch = root/'benchmark/out'/sha/f'rapid3-{args.seconds}s'
+    batch = root/'benchmark/out'/sha/f'rapid3-envoy-{args.seconds}s'
     batch.mkdir(parents=True, exist_ok=True)
     lock = (batch/'lock').open('a')
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -244,7 +247,7 @@ def main(mode):
                 sys.exit(f'Missing or interrupted trial: {cell}')
             row = result(cell, name, run)
             group.append(row)
-            print(f"{names[name]} #{run}: {row['tests_passed']}/76  ${row['estimated_usd']}", flush=True)
+            print(f"{names[name]} #{run}: {row['tests_passed']}/76  ${row['estimated_usd']}  cached input: {row['cached']:,}", flush=True)
         rows.extend(group)
         print(f"Median: ${median(float(r['estimated_usd']) for r in group):.6f}")
     path = batch/'rapid3-astra.csv'

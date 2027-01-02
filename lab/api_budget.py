@@ -8,6 +8,7 @@ from pathlib import Path
 ledger = Path(__file__).resolve().parent/'data/match-slots/api-usd.jsonl'
 # USD per million: ordinary input, cache read, 30m write, output
 rates = {'gpt-6-luna': (.10, .01, .125, .50), 'gpt-6.3-astra': (8, .40, 10, 40)}
+rates.update({'gpt-6.1-terra': (1, .05, 1.25, 5), 'gpt-6.2-sol': (2, .10, 2.5, 10)})
 limit = 90
 expires = '2027-01-04'
 

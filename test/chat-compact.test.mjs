@@ -30,7 +30,7 @@ test('purge clips only older long answers, with readable originals and updated c
   const messages = branch.map(e => e.message);
   const estimate = m => m.content.map(b => b.text ?? '').join('\n').length;
   const budget = ms => toolBudget(ms, 2, estimate, new Map([['a','[009]']]), undefined, () => branch);
-  const preview = [...lines.slice(0, 3), '… 27 lines omitted. cat "$bh/chat/long"', ...lines.slice(-5)].join('\n');
+  const preview = [...lines.slice(0, 3), '… 27 lines omitted. cat "$tmp/chat/long"', ...lines.slice(-5)].join('\n');
   const result = budget(messages);
   assert.deepEqual(result.messages.slice(0, 3), [messages[0], messages[1], { ...messages[2], content: [text(preview)] }]);
   assert.match(result.messages[3].content, /bh history/);

@@ -1,11 +1,21 @@
 import { mkdtemp, rm } from 'node:fs/promises';
-import { appendFileSync, linkSync, mkdirSync } from 'node:fs';
+import { appendFileSync, linkSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Job, Piece } from './bash.ts';
 
 type Command = Exclude<Piece, string>;
 const title = (p: Command) => (p.source ?? '').replace(/\n[\s\S]*/, ' ...').slice(0, 240);
+
+// Keep the last progress frame on each line without changing the saved log.
+export function progressPreview(text: string): string {
+  if (!text.includes('\r')) return text;
+  return text.split('\n').map(line => {
+    let end = line.length;
+    while (end && line[end - 1] === '\r') end--;
+    return line.slice(line.lastIndexOf('\r', end - 1) + 1, end);
+  }).join('\n');
+}
 
 export function jobSummary(jobs: Map<string, Job>) {
   const rows = [];
@@ -14,7 +24,13 @@ export function jobSummary(jobs: Map<string, Job>) {
     const id = `[${basename(log)}]`;
     const seconds = job.result ? Number(job.result.elapsed) : (Date.now() - job.start) / 1000;
     rows.push(`${id} ${job.result ? `$?=${job.result.exit} ` : ''}${Math.floor(seconds)}sec`);
-    if (job.result) job.notify = false;
+    if (job.result) {
+      job.notify = false;
+      try {
+        const tail = progressPreview(readFileSync(log, 'utf8')).replace(/\n$/, '').split('\n').slice(-5).join('\n');
+        if (tail) rows.push(tail.length > 2000 ? '…' + tail.slice(-2000) : tail);
+      } catch { /* The job status is still useful if the log was removed. */ }
+    }
   }
   return rows.join('\n');
 }

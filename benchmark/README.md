@@ -11,6 +11,7 @@ displayed model before spending quota. Each invocation starts fresh and saves
 `comparison.csv` under `benchmark/out/<commit>/personal-*/`. Compare tests
 passed out of 76, elapsed seconds, assistant turns, total tokens and, when
 priced by Pi, estimated USD. These are per-metric medians, not billing records.
+`Cached input` counts input tokens read from the provider's cache, not requests.
 
 Run `./benchmark.sh --sample` for an accelerated preview with illustrative data.
 No Docker, login or model calls are needed. During a real run the terminal
@@ -28,21 +29,25 @@ no provider credentials. Providers that require extensions aren't supported.
 ## Rapid3
 
 Run `./benchmark.sh --rapid3` at the repository root to test the **committed Git HEAD**.
-This uses the same lab runner and grader as the README experiment. It starts
+The task and grader are unchanged. The historical proxy dropped `session-id`;
+use the corrected 0.7.6 results, not the historical comparison. Rapid3 uses
+Envoy to preserve session IDs. It starts
 three trials each of BH (Freeform, AFK) and stock Pi on one cattrs task.
 The published comparison reused stock Pi runs; a fresh checkout measures all six.
 
 - Linux x86-64 with local Docker, Git, curl, Bash, Node.js 24+, npm,
   `/usr/bin/rg`, Python 3.11+ and `requests`. Allow at least 8 GiB for Docker.
   Use a clean checkout. The script runs `npm ci --include=dev` if Pi or Ruby is missing.
-- `./benchmark.sh --check` downloads dependencies and verifies that BH and
-  stock Pi each send a valid request to the local proxy. HTTP 400 is expected:
+- `--check` and `--rapid3` also require `uv`. Setup extracts Envoy 1.36.13
+  from a digest-pinned Docker image and installs the Python dependencies with `uv`.
+- `./benchmark.sh --check` verifies that BH and stock Pi each send a request
+  with `session-id` and `prompt_cache_key` to Envoy. HTTP 400 is expected:
   the proxy stops there. No login, API key, model call or grading is needed.
 - For live Rapid3 runs, log in to OpenAI using Pi (`/login`). You need access to
   GPT-6.3 Astra. The host uses Pi OAuth, never an API key fallback. Confirm
   before spending quota. Trials run sequentially, medium effort, 1200s each.
   A blocked trial may retry once. The task runs on an internal Docker network.
-- Results are private under `benchmark/out/<commit>/rapid3-1200s/`. Rerun the command
+- Results are private under `benchmark/out/<commit>/rapid3-envoy-1200s/`. Rerun the command
   at the same commit to fill missing trials, or `./benchmark.sh --report`
   to regenerate the CSV and both SVGs without inference. A STOP file or
   interrupted trial requires inspection; the script will not overwrite it.

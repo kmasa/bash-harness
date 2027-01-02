@@ -1,6 +1,8 @@
+# /// script
+# dependencies = ["xds-protos==1.86.1", "PyYAML==6.0.5", "grpcio==1.86.1", "requests"]
+# ///
 from pathlib import Path
-from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-import json,requests,threading,subprocess as sp,sys,secrets,time
+import json,subprocess as sp,sys,secrets,time
 import os,shutil
 base=Path(__file__).resolve().parent
 # Docker runs outside the AWD fork's mount namespace.
@@ -26,7 +28,7 @@ if len(sys.argv)>4:
 limits=tomllib.loads((task/'task.toml').read_text())
 tb=task.parent.name=='tb'
 live=sys.argv[2]=='live'
-import match_auth
+os.environ['PATH']=str(base.parents[1]/'lab/cache')+os.pathsep+os.environ['PATH']
 import recovery
 recover = live and os.environ.get('BH_MATCH_AUTH')=='api' and 'BH_MATCH_CELL' in os.environ and 'BH_MATCH_STOP' in os.environ
 if recover:
@@ -40,94 +42,6 @@ def pilot(name):
  stopped=Path(os.environ.get('BH_MATCH_STOP',out/'upstream-error'))
  oc=name=='opencode'
  personal=os.getenv('BH_MATCH_AUTH')=='personal'
- if live and not oc and not personal:
-  mode=os.environ.get('BH_MATCH_AUTH','oauth')
-  if recover:
-   cell=os.environ['BH_MATCH_CELL']
-  try:match_auth.key(mode)
-  except (sp.SubprocessError,SystemExit):
-   stopped.write_text('authentication failed')
-   raise
- interrupted=[]
- class Proxy(BaseHTTPRequestHandler):
-  def do_POST(self):
-   b=json.loads(self.rfile.read(int(self.headers['content-length'])))
-   if self.headers.get('Authorization')!='Bearer '+pw or b['model']!=model or self.path!='/v1/responses':return self.send_error(403)
-   b['input']=[i for i in b['input'] if i.get('type')!='configuration_update']
-   for k in ('prompt_cache_retention','prompt_cache_options','temperature','max_output_tokens'):b.pop(k,None)
-   # Pi can send medium despite --thinking low. Pin every forwarded benchmark request.
-   if len(sys.argv)>4:b.setdefault('reasoning',{})['effort']=effort
-   if not (out/'rules-ok').exists():
-    if not live:
-     (out/'probe.json').write_text(json.dumps(b))
-     (out/'probe-headers.json').write_text(json.dumps([k.lower() for k in self.headers]))
-    tools=b.get('tools',[])+[t for item in b['input'] for t in item.get('tools',[])]
-    if name=='bh' and (not any(t.get('type')=='custom' and t.get('name')=='bash' for t in tools) or 'AFK_TASK_DONE' in str(b)):
-     return self.send_error(400,'expected BH Freeform without completion keyword')
-    if name.startswith('oppi') and 'OPPI' not in str(b).upper() and 'each call runs in a fresh shell' not in str(b):
-     return self.send_error(400,'expected Oppi')
-    (out/'rules-ok').touch()
-   if not live:return self.send_error(400,'offline probe')
-   if live:
-    self.terminal=False
-    if interrupted:return self.send_error(400,'trial interrupted')
-    if (out/'status').exists():return self.send_error(400,'trial blocked')
-    try:self.forward(b)
-    except (requests.ConnectionError,requests.Timeout,requests.exceptions.ChunkedEncodingError,recovery.Interrupted) as exc:
-     if not recover:raise
-     if self.terminal:return
-     interrupted.append(exc if isinstance(exc,recovery.Interrupted) else recovery.network_error(exc))
-     self.close_connection=True
-  def forward(self,b):
-    if stopped.exists():return self.send_error(400,'batch stopped')
-    if mode=='api' and 'BH_MATCH_CELL' in os.environ:
-     reason=budget()
-     if reason:
-      stopped.write_text(reason)
-      return self.send_error(400,reason)
-    try:key=match_auth.key(mode)
-    except (sp.SubprocessError,SystemExit):
-     stopped.write_text('authentication failed')
-     return self.send_error(400,'authentication failed')
-    headers={k:v for k,v in self.headers.items() if k.lower().startswith(('x-','openai-','user-agent'))}
-    headers['Authorization']='Bearer '+key
-    with requests.post('https://api.openai.com/v1/responses',json=b,headers=headers,stream=True,timeout=300) as r:
-     if mode=='api':
-      import hashlib
-      scope={k:hashlib.sha256(r.headers[k].encode()).hexdigest()[:12]
-             for k in ('openai-organization','openai-project') if k in r.headers}
-      with (out/'api-requests.jsonl').open('a') as f:
-       print(json.dumps(dict(status=r.status_code,request_id=r.headers.get('x-request-id'),
-          model=b['model'],items=len(b['input']),scope=scope)),file=f)
-     if recover:recovery.temporary(r)
-     if r.status_code in (401,403,429):
-      error={}
-      if mode=='api':
-       try:error=r.json().get('error') or {}
-       except ValueError:pass
-       if error.get('code')=='model_not_found':
-        import re
-        message=re.sub(r'(?:org-|proj_|user-|sk-)[\w-]+','[redacted]',str(error.get('message','')))
-        print('model_not_found:',message[:300],flush=True)
-       (out/'api-error.json').write_text(json.dumps(dict(status=r.status_code,request_id=r.headers.get('x-request-id'),
-          code=error.get('code'),type=error.get('type'),param=error.get('param'))))
-      stopped.write_text(f'HTTP {r.status_code}'+(' '+str(error['code']) if error.get('code') else ''))
-      return self.send_error(400,f'upstream HTTP {r.status_code}; batch stopped')
-     self.send_response(r.status_code); self.send_header('Content-Type',r.headers.get('Content-Type','application/json'));self.end_headers()
-     if not r.ok: print(r.status_code,r.text[:400],flush=True);self.wfile.write(r.content);return
-     for line in r.iter_lines(chunk_size=1024):
-      if line.startswith(b'data: {'):
-       event=json.loads(line[6:])
-       if event.get('type') in ('response.completed','response.incomplete','response.failed','error'):self.terminal=True
-       if event.get('type') in ('error','response.failed'):
-        if 'BH_MATCH_STOP' in os.environ:recovery.stream_failure(event,out,stopped)
-        else:stopped.write_text(event['type'])
-       usage=(event.get('response') or {}).get('usage')
-       if usage and event.get('type') in ('response.completed','response.incomplete','response.failed'):
-        if mode=='api' and 'BH_MATCH_CELL' in os.environ:budget(cell,model,usage)
-        with (out/'usage').open('a') as f:print(json.dumps(usage),file=f)
-      self.wfile.write(line+b'\n')
-     if recover and not self.terminal:raise recovery.Interrupted('missing SSE terminal event')
  if oc:
   sys.path.insert(0,str(base.parents[1]/'lab/proxy/envoy'))
   import luna
@@ -138,12 +52,19 @@ def pilot(name):
  elif personal:
   cfg={}
  else:
+  sys.path.insert(0,str(base.parents[1]/'lab/proxy/envoy'))
+  import pi_trial
+  pw=pi_trial.luna.client
   gateway=os.getenv('BH_RAPID_GATEWAY','172.18.0.1')
-  server=ThreadingHTTPServer((gateway,0),Proxy)
-  threading.Thread(target=server.serve_forever,daemon=True).start()
-  cfg={'providers':{'openai':{'baseUrl':f'http://{gateway}:{server.server_port}/v1'}}}
+  server=pi_trial.Trial(out,live,stopped,name,model,effort if len(sys.argv)>4 else None,
+                        os.getenv('BH_MATCH_AUTH','oauth'),gateway,budget if recover else None)
+  cfg={'providers':{'openai':{'baseUrl':f'http://{gateway}:{server.port}/v1'}}}
  path='/tmp/pi/models.json'
- (out/'prompt').write_text((task/'instruction.md').read_text())
+ prompt=(task/'instruction.md').read_text()
+ cattrs=task.name=='cattrs-partial-structuring-recovery'
+ if cattrs and os.getenv('BH_LITE_ORIGINAL_PROMPT')!='1':
+  prompt+='\n\nEnvironment: Shell commands have no public internet access. Package downloads are unavailable.\n'
+ (out/'prompt').write_text(prompt)
  (out/'models.json').write_text(json.dumps(cfg))
  image=limits['environment']['docker_image']
  resources=['--memory=8192m','--cpus=2']
@@ -156,7 +77,9 @@ def pilot(name):
   mounts={out/'prompt':'/tmp/prompt','/usr/bin/rg':'/usr/bin/rg'}
   env={'OPENCODE_CONFIG_CONTENT':luna.settings('http://172.18.0.1:18080/v1','allow'),
        'OPENCODE_DISABLE_MODELS_FETCH':'1','OPENCODE_DISABLE_AUTOUPDATE':'1'}
- elif name=='bh':ext='-e /opt/bh/index.ts'
+ elif name=='bh':
+  ext='-e /opt/bh/index.ts'
+  if os.getenv('BH_MATCH_LESS')=='1':ext+=' --less'
  else:
   del mounts[Path(sys.argv[3])/'extensions/bash-harness']
   if name!='pi':
@@ -165,6 +88,8 @@ def pilot(name):
  if personal:
   mounts[base.parents[1]/'lab/personal-agent.mjs']='/opt/personal-agent.mjs'
   env={'PI_CODING_AGENT_DIR':'/tmp/pi','BH_PERSONAL':os.environ['BH_PERSONAL']}
+ if cattrs and os.getenv('BH_CATTRS_FAST')=='1':
+  env['FAST']='1'
  cid=sp.check_output(['docker','run','-d','--network','bh-lite-internal',*resources,*[a for k,v in mounts.items() for a in ('-v',f'{docker_path(k)}:{v}:ro')],*[arg for k,v in env.items() for arg in ('-e',k+'='+v)],image,'sleep',str(agent+verify+120)],text=True).strip()
  try:
   cmd="set -e; export PATH=/opt/ruby/bin:/opt/bin:/opt/bh/bin:$PATH\n"
@@ -205,7 +130,7 @@ git config --global user.name Agent
    (out/'agent-status').write_text('timeout')
    if not tb:sp.run(['docker','start',cid],check=True)
   else:print(name,r.returncode,elapsed,(out/'pi-stderr.txt').read_text()[:500],flush=True)
-  if oc:server.shutdown()
+  if not personal:server.shutdown()
   if personal:
    if not timed_out:r.check_returncode()
    with (out/'usage').open('w') as usage:
@@ -217,6 +142,11 @@ git config --global user.name Agent
    (out/'rules-ok').touch()
   if not timed_out and not (out/'rules-ok').exists():raise RuntimeError(f'{name} request not confirmed')
   if not live and os.environ.get('BH_PROXY_ONLY')=='1':
+   if not oc and not personal:
+    headers=json.loads((out/'probe-headers.json').read_text())
+    body=json.loads((out/'probe.json').read_text())
+    if 'session-id' not in headers or not body.get('prompt_cache_key'):
+     raise RuntimeError(f'{name}: missing session-id or prompt_cache_key')
    print(name,model,'POST /v1/responses confirmed',flush=True)
    return
   if (out/'status').exists():
@@ -224,7 +154,9 @@ git config --global user.name Agent
    return
   if live and not timed_out:
    if stopped.exists():raise RuntimeError(stopped.read_text())
-   if interrupted:raise interrupted[0]
+   if not oc and not personal and server.interrupted:raise server.interrupted
+   if not oc and not personal and 'BH_MATCH_STOP' in os.environ:
+    recovery.check_pi_timeout(out)
    r.check_returncode()
    if not (out/'usage').exists():raise RuntimeError('no API usage')
    with (out/'events').open() as events:

@@ -31,8 +31,18 @@ def load_api_key(auth):
     os.environ['OPENAI_API_KEY'] = key
 
 
-def report(batch):
+def usage_stats(model, usage):
     from api_budget import estimate_usd, rates
+    n = sum(u['input_tokens'] for u in usage)
+    o = sum(u['output_tokens'] for u in usage)
+    details = [u.get('input_tokens_details') or {} for u in usage]
+    c = sum(d['cached_tokens'] for d in details) if usage and all(d.get('cached_tokens') is not None for d in details) else None
+    w = sum(d['cache_write_tokens'] for d in details) if usage and all(d.get('cache_write_tokens') is not None for d in details) else None
+    cost = estimate_usd(model,n,c,w,o) if model in rates and None not in (c,w) else None
+    return n, o, c, w, cost
+
+
+def report(batch):
     if not batch.is_dir():
         raise SystemExit(f'no saved batch: {batch}')
     print('suite model harness status seconds calls input cached output estimated_USD auth ordinary cache_write')
@@ -46,12 +56,8 @@ def report(batch):
         if (cell/'meta.json').exists():
             meta = json.loads((cell/'meta.json').read_text())
         model = meta.get('model')
-        n = sum(u['input_tokens'] for u in usage)
-        o = sum(u['output_tokens'] for u in usage)
-        details = [u.get('input_tokens_details') or {} for u in usage]
-        c = sum(d['cached_tokens'] for d in details) if usage and all(d.get('cached_tokens') is not None for d in details) else None
-        w = sum(d['cache_write_tokens'] for d in details) if usage and all(d.get('cache_write_tokens') is not None for d in details) else None
-        cost = f'{estimate_usd(model,n,c,w,o):.6f}' if model in rates and None not in (c,w) else '-'
+        n, o, c, w, usd = usage_stats(model, usage)
+        cost = f'{usd:.6f}' if usd is not None else '-'
         status = read('status') or 'incomplete'
         if read('agent-status') == 'timeout':
             status = 'timeout:' + status
@@ -85,9 +91,13 @@ def trial(args, name, dest, task_name=None):
                 pi=json.loads((root/'node_modules/@earendil-works/pi-coding-agent/package.json').read_text())['version'])
     seconds = getattr(args, 'seconds', DEFAULT_AGENT_SECONDS)
     meta['agent_seconds'] = seconds
+    meta['cattrs_fast'] = getattr(args, 'cattrs_fast', False)
+    if args.auth != 'personal':
+        meta['proxy'] = 'envoy'
     if name == 'bh':
-        meta.update(afk=args.suite == 'deepswe' or getattr(args, 'afk', False), boostthink=False)
+        meta.update(afk=not getattr(args, 'no_afk', False) if args.suite == 'deepswe' else getattr(args, 'afk', False), boostthink=False)
         meta['aaed_preview'] = os.getenv('BH_AAED_PREVIEW') != '0'
+        meta['less'] = os.getenv('BH_MATCH_LESS') == '1'
         meta['archive_sha256'] = hashlib.sha256(archive).hexdigest()
         meta['source'] = getattr(args, 'source', 'worktree' if getattr(args, 'archive', None) else 'HEAD')
     python = ['python3']
@@ -95,11 +105,13 @@ def trial(args, name, dest, task_name=None):
         meta.pop('pi')
         meta['opencode'] = sp.check_output(['opencode','--version'], text=True).strip()
         meta['title'] = False
-        python = ['uv','run','--offline','--with','xds-protos==1.86.1','--with','PyYAML==6.0.5','--with','requests','python']
+    if args.auth != 'personal':
+        python = ['uv','run','--offline','--script']
     if dest:
         meta['cell'] = str(dest.relative_to(dest.parents[3]))
     (run / 'meta.json').write_text(json.dumps(meta))
     env = dict(os.environ, BH_EVAL_WORK=str(root), BH_MATCH_AUTH=args.auth, BH_MATCH_SECONDS=str(seconds))
+    env['BH_CATTRS_FAST'] = '1' if meta['cattrs_fast'] else '0'
     if getattr(args, 'proxy_only', False):
         env['BH_PROXY_ONLY'] = '1'
     env['BH_MATCH_AFK'] = '1' if meta.get('afk') else '0'

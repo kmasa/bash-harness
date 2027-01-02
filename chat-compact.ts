@@ -101,8 +101,8 @@ export function compactChat(branch: SessionEntry[], estimate: (m: AgentMessage) 
   }
   const summary = [
     prior,
-    'Tool history cut. Earlier Bash output: bh history or cat "$bh/ID/log".',
-    ...index.length ? ['Archived chat in order (cat "$bh/chat/ID"):', ...index] : [],
+    'Tool history cut. Earlier Bash output: bh history or cat "$tmp/ID/log".',
+    ...index.length ? ['Archived chat in order (cat "$tmp/chat/ID"):', ...index] : [],
   ].filter(Boolean).join('\n');
   return { summary, details };
 }

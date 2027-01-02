@@ -10,6 +10,12 @@ import time
 base = Path(__file__).resolve().parent/'data/match-slots'
 MAX = 8
 RUSH = '!'
+BASELINE = 2
+
+def running_counts(jobs):
+    running = [p for p, state in jobs.items() if state.startswith('running')]
+    baseline = sum(p.name.startswith(f'{BASELINE}-') for p in running)
+    return len(running) - baseline, baseline
 
 @contextmanager
 def locked():
@@ -49,7 +55,9 @@ def slot(priority, label, stop):
                 cap = limit()
                 if priority == RUSH and cap:
                     cap = min(MAX, cap + 2)
-                if len(jobs)-len(waiting) < cap and waiting[0] == path:
+                normal, baseline = running_counts(jobs)
+                used = normal + baseline if priority == BASELINE else normal
+                if waiting[0] == path and used < cap:
                     ticket.seek(0)
                     ticket.write('running '+label)
                     ticket.flush()
@@ -75,7 +83,8 @@ if __name__ == '__main__':
                 sys.exit(f'positive step required; limit must stay within 0..{MAX}')
             (base/'limit').write_text(str(target))
         jobs = dict(tickets())
-        running = sum(s.startswith('running') for s in jobs.values())
-        print(f'limit={limit()} running={running} waiting={len(jobs)-running}')
+        normal, baseline = running_counts(jobs)
+        running = normal + baseline
+        print(f'limit={limit()} running={running} waiting={len(jobs)-running} normal={normal} baseline={baseline}')
         for path, state in jobs.items():
             print(state, 'priority='+path.name.split('-')[0])

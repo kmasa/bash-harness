@@ -1,10 +1,12 @@
 # bash-harness
 
-A [Pi](https://pi.dev/) extension for inspecting code, making changes, and running tests with fewer round trips. Keep working in one Pi session and refer back to earlier logs and decisions.
+## Compare bash-harness with stock Pi
 
-[![Astra median estimated cost: $1.59 with BH vs. $6.10 with stock Pi. All six runs passed all 76 tests.](docs/rapid3-astra.svg)](#rapid3)
+**On one cattrs task, bash-harness 0.7.6 cost an estimated 21.8% less than stock Pi** (median of three runs each). The old $4.51 difference was measured with a proxy that dropped `session-id`, preventing cache reads. These results replace that comparison.
 
-**With Astra, both BH and stock Pi passed all three runs on cattrs. BH’s median estimated cost was $4.51 lower (73.9%).**
+[![Astra median estimated cost: BH $0.51, stock Pi $0.65, Codex CLI $1.04. All nine working trees passed 76/76 tests.](docs/rapid3-astra.svg)](#rapid3)
+
+By default, bash-harness disables Pi’s built-in `read`, `edit`, and `write` tools and replaces `bash` with its own implementation. Pi can inspect code, edit files, and run tests in a single `bash` call.
 
 Already using Pi on Linux? With [Docker and the other prerequisites](benchmark/README.md#rapid3) in place, run these commands to compare. No extra Pi configuration or extension installation needed.
 
@@ -20,10 +22,6 @@ Example run with ./benchmark.sh -n 3
 
 The script uses your saved Pi model, thinking level, and credentials to run two trials in parallel on the same task: one with the extension and one without. It asks before using your model quota. Compare tests passed, elapsed time, tokens, and estimated cost when pricing is available.
 
-[![Difference in median estimated cost (BH minus stock Pi): Astra −$4.5056, Sol −$0.3069, Terra +$0.2788 (both harnesses passed 3/3 for each model), Luna +$0.0166 (both 0/3).](docs/rapid3-models.svg)](#rapid3)
-
-**For cost savings, we recommend GPT-6.2 Sol or above.** Bars to the left (−) mean BH cost less than stock Pi; bars to the right (+) mean it cost more. On this cattrs task, BH raised median estimated cost to 4.8 times that of stock Pi with Terra and 2.1 times with Luna, without increasing the number of successful runs.
-
 [日本語](README.ja.md) · [Usage guide](USAGE.md) · [Astra results and data](#rapid3) · [Four-model comparison](#benchmarks)
 
 ## Install
@@ -33,6 +31,8 @@ pi install npm:bash-harness
 ```
 
 Ask Pi to work as usual. Instead of its standard file tools, Pi uses Bash to inspect files, edit code, and run tests. It can still view local images.
+
+**Repetitive API output detection.** If the model keeps streaming spaces or repeating the same text, bash-harness can stop generation and notify you before the request times out. Once a second, it checks recent response text and `bash` arguments. If a sample compresses to less than 10% of its original size, it stops the response. This heuristic can also flag intentionally repetitive output.
 
 **Before you run it:** Bash runs with Pi’s permissions without asking for confirmation on each command. On the first prompt, Pi may send relevant file information to the model without displaying it in chat.
 
@@ -133,12 +133,12 @@ The preview shows the replacement in full with up to three lines of context on e
 
 ### JSON vs Freeform
 
-**JSON vs Freeform: two ways to send the same Bash commands.** On both tasks, Freeform had a lower median estimated cost than JSON on Terra, Sol and Astra. JSON cost less on Luna. JSON passed 40 of 40 runs and Freeform passed 39 of 40.
+**JSON vs Freeform: two ways to send the same Bash commands.** On both tasks, Freeform had a lower median estimated cost than JSON on Terra, Sol and Astra. JSON cost less on Luna. JSON passed 38 of 40 runs and Freeform passed 40 of 40.
 
-BH versions: 0.7.5 for all four models.
+BH versions: 0.7.6 for all four models.
 
 - Charts show BH / JSON and BH / Freeform medians over five runs each. Compare bar lengths within the same task, model and metric.
-- The [full CSV](benchmark/published.csv) also includes stock Pi. BH cost more than stock Pi in three of eight bug fix comparisons and less in all eight refactoring comparisons. Overall, 119 of 120 runs passed.
+- The [full CSV](benchmark/published.csv) also includes stock Pi. BH cost more than stock Pi in four of eight bug fix comparisons and less in all eight refactoring comparisons. Overall, 118 of 120 runs passed.
 - Each model response counts as one turn, including the final answer. Parallel tool calls in the same response count as one turn.
 
 #### Task 1: Bug fix
@@ -157,11 +157,10 @@ BH versions: 0.7.5 for all four models.
 - Both BH modes used the same prompt and execution logic. Only the input format differed.
 - Medians were calculated separately for each metric, including failed runs.
 - Elapsed time includes retry delays within a scored run. API errors do not count as turns.
-- AFK disabled, up to 24 concurrent runs. Batch for all four models (stock Pi and BH): 20270101-022253.
-- The runner stopped while 24 trials were in progress. We graded their completed worktrees without rerunning them and estimated their durations from the PID file and final event timestamps.
-- API interruptions: reran only the 1 ungraded attempts under the same settings. Only replacements were counted; graded failures were not rerun. Luna / BH JSON / refactoring / #2
+- AFK disabled, up to 24 concurrent runs. Batches (stock Pi / BH): Luna: 20270102-224638 / 20270102-224638; Terra: 20270102-224638 / 20270102-224638; Sol: 20270102-224638 / 20270102-224638; Astra: 20270102-224638 / 20270102-224638
+- Ungraded attempts replaced: 1. Only replacements under the same settings were counted. Graded failures were not rerun. Astra / stock Pi / bug fix / #5 (timeout)
 - Costs are Pi estimates, not billed amounts.
-- Bug fix: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 19/20
+- Bug fix: stock Pi 20/20, BH / JSON 20/20, BH / Freeform 20/20; Refactoring: stock Pi 20/20, BH / JSON 18/20, BH / Freeform 20/20
 
 </details>
 
@@ -175,28 +174,19 @@ With Python 3.11+, recalculate the medians and pass counts from [all 120 runs](b
 
 ### Rapid3
 
-We ran the same cattrs task three times per model with stock Pi and three times with BH 0.7.5 (`e6e0b6ff`). All runs used medium reasoning and a 1,200-second limit. Median estimated costs include failed runs.
-
-- **Astra and Sol** passed every run with both harnesses. BH cost less on both models.
-- **Terra** also passed every run with both harnesses, but BH cost about 4.8 times as much as stock Pi.
-- **Luna** cost about 2.1 times as much with BH and passed fewer tests on average: 36.3 of 76 versus 40 with stock Pi. Neither harness solved the task, so these costs do not represent completed solutions.
-
-[All 24 runs (CSV)](benchmark/rapid3-models.csv) · [Chart source](benchmark/rapid3-models.py)
-
-#### Astra breakdown
-
 **Implementing partial recovery in cattrs with Astra.** The task was to recover valid parts of a data structure when other parts fail conversion.
 
 | Harness | Run 1 | Run 2 | Run 3 | Passed all 76 tests |
 |---|---:|---:|---:|---:|
-| **bash-harness 0.7.5** | $1.48 | $1.59 | $2.84 | **3/3** |
-| Stock Pi | $6.24 | $6.10 | $4.94 | 3/3 |
+| **bash-harness 0.7.6** | $0.42 | $0.60 | $0.51 | **3/3** |
+| Stock Pi | $0.67 | $0.61 | $0.65 | 3/3 |
+| Codex CLI 0.171.0 | $1.06 | $0.98 | $1.04 | 3/3 |
 
 - Local evaluation on one DeepSWE Lite task, `cattrs-partial-structuring-recovery`, with GPT-6.3 Astra medium. Three runs per harness, not an official ranking or a suite-wide average.
-- We ran 69 new tests and 7 regression tests against the working tree at completion. All six runs finished within the 1,200-second limit.
-- Costs are estimates. The percentage uses medians before rounding to cents.
+- All nine working trees passed 69 new and 7 regression tests within the 1,200-second agent limit. BH and stock Pi used Envoy with session IDs preserved. Codex used its native connection and `workspace-write`: it could not commit, so its HEAD passed in 0/3 runs, versus 3/3 for both Pi setups.
+- Costs are estimates, not bills. The percentage uses unrounded medians. The script below runs Pi with and without BH, not Codex.
 
-[All six runs (CSV)](benchmark/rapid3-astra.csv) · [Chart source](benchmark/rapid3-astra.py) (`python3 benchmark/rapid3-astra.py`)
+[All nine runs (CSV)](benchmark/rapid3-astra.csv) · [Chart source](benchmark/rapid3-astra.py) (`python3 benchmark/rapid3-astra.py`)
 
 The benchmark uses your Pi default model, thinking level and credentials. Run from the repository root on Linux with Docker:
 

@@ -132,6 +132,15 @@ for (const file of files) {
   if (!lines.at(-1)) lines.pop();
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
   const items = declarations(source);
+  if (mode === 'ranges') {
+    const ranges = items.filter(i => i.kind !== 'variable').map(i => {
+      let name = i.names.join(', ');
+      for (let p = i.parent; p; p = p.parent) name = `${p.names.join(', ')}.${name}`;
+      return [i.start, i.end, name];
+    });
+    console.log(JSON.stringify([file, ranges]));
+    continue;
+  }
   const ctx = { file, lines, source, items, printed: new Set() };
   for (const item of items) item.ctx = ctx;
   if (search) {
